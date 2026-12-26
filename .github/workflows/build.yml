@@ -275,7 +275,11 @@ jobs:
               find ~/.gradle/caches/fabric-loom/"${mc_ver}" -name "*at-patched.jar" -delete 2>/dev/null || true
               echo "=== [MODERN CHUNK] Building $mod ==="
               log_file="$ROOT_DIR/build-diagnostics/${mod_name}.log"
-              if (cd "$mod" && GRADLE_OPTS="-Xmx8192m -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC -XX:+ParallelRefProcEnabled -Dorg.gradle.daemon=false" ./gradlew build --console=plain --parallel --max-workers="$CORES" --build-cache --stacktrace > "$log_file" 2>&1); then
+              MOD_JAVA_HOME="$JAVA_HOME"
+              case "$mc_ver" in
+                26.*) [ -n "${JAVA_HOME_25_X64:-}" ] && MOD_JAVA_HOME="$JAVA_HOME_25_X64" ;;
+              esac
+              if (cd "$mod" && JAVA_HOME="$MOD_JAVA_HOME" PATH="$MOD_JAVA_HOME/bin:$PATH" GRADLE_OPTS="-Xmx8192m -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC -XX:+ParallelRefProcEnabled -Dorg.gradle.daemon=false" ./gradlew build --console=plain --parallel --max-workers="$CORES" --build-cache --stacktrace > "$log_file" 2>&1); then
                 echo ">>> [OK] $mod"
               elif find "$mod/build/libs" -type f -name "*.jar" ! -name "*-dev.jar" ! -name "*-shadow.jar" ! -name "*-sources.jar" 2>/dev/null | grep -q .; then
                 echo ">>> [OK - JAR PRESENT] $mod"
