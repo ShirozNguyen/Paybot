@@ -262,6 +262,48 @@ class ModrinthApiClient:
                 time.sleep(3)
 
 
+    def update_project_body(self, project_id, body_markdown):
+        url = f"{self.api_url}/project/{project_id}"
+        resp = self.session.patch(url, json={"body": body_markdown}, timeout=60)
+        if resp.status_code not in (200, 204):
+            raise RuntimeError(f"PATCH /project/{project_id} failed (HTTP {resp.status_code}): {resp.text[:300]}")
+        return resp.status_code
+
+
+class ModrinthDescriptionSyncer:
+    """Derives the Modrinth project description from README.md while keeping Modrinth's exact badge header."""
+
+    @staticmethod
+    def build_modrinth_body(readme_path="README.md"):
+        text = Path(readme_path).read_text(encoding="utf-8")
+        text = text.replace(
+            "## ⚠️ Lưu ý: Paybot đang ở Alpha, vui lòng cân nhắc trước khi sử dụng! ⚠️\n",
+            "### ⚠️ Lưu ý: Paybot đang ở giai đoạn thử nghiệm, vui lòng cân nhắc trước khi sử dụng! ⚠️\n\n---\n",
+            1,
+        )
+        text = re.sub(
+            r"^\[!\[FastStats\].*\r?\n",
+            "",
+            text,
+            flags=re.MULTILINE,
+        )
+        text = text.replace(" · **[📊 FastStats](https://faststats.dev/project/paybot)**", "")
+        return text
+
+    def run(self, dry_run=False):
+        cfg = ModrinthConfigLoader().load_config()
+        body = self.build_modrinth_body("README.md")
+        print(f"[*] Prepared Modrinth description from README.md ({len(body)} chars, {len(body.splitlines())} lines)", flush=True)
+        if dry_run:
+            print("[DRY-RUN] Skipped PATCH /v2/project/" + cfg["project_id"], flush=True)
+            return
+        if not cfg["token"]:
+            print("[ERROR] MODRINTH_TOKEN is not set.", flush=True)
+            sys.exit(1)
+        status = ModrinthApiClient(cfg["token"]).update_project_body(cfg["project_id"], body)
+        print(f"[OK] Updated Modrinth project {cfg['project_id']} description (HTTP {status})", flush=True)
+
+
 class ModrinthUploadCoordinator:
     """Orchestrates scanning production JARs, resolving dependencies, and uploading safely."""
 
@@ -352,4 +394,7 @@ class ModrinthUploadCoordinator:
 
 if __name__ == "__main__":
     dry = "--dry-run" in sys.argv
-    ModrinthUploadCoordinator(dry_run=dry).run()
+    if "--sync-description" in sys.argv:
+        ModrinthDescriptionSyncer().run(dry_run=dry)
+    else:
+        ModrinthUploadCoordinator(dry_run=dry).run()

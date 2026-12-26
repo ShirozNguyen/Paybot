@@ -4,8 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: "GitHub Actions Run ID containing PayBot-Done artifact"
-        required: true
+        description: "GitHub Actions Run ID containing PayBot-Done artifact (optional if only syncing description)"
+        required: false
+        default: ""
+      sync_description:
+        description: "Sync README.md to Modrinth project page description"
+        type: boolean
+        required: false
+        default: false
       dry_run:
         description: "Validate metadata without uploading (Dry Run)"
         type: boolean
@@ -28,6 +34,7 @@ jobs:
           sparse-checkout: |
             .github/scripts/modrinth_uploader.py
             gradle.properties
+            README.md
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -37,7 +44,24 @@ jobs:
       - name: Install requests
         run: pip install --no-cache-dir requests
 
+      - name: Sync Modrinth Project Description
+        if: ${{ github.event.inputs.sync_description == 'true' }}
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            python .github/scripts/modrinth_uploader.py --sync-description --dry-run
+          else
+            if [ -z "$MODRINTH_TOKEN" ]; then
+              echo "ERROR: MODRINTH_TOKEN secret is not configured."
+              exit 1
+            fi
+            python .github/scripts/modrinth_uploader.py --sync-description
+          fi
+
       - name: Download PayBot-Done Artifacts
+        if: ${{ github.event.inputs.run_id != '' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -51,6 +75,7 @@ jobs:
           fi
 
       - name: Execute Modrinth Uploader
+        if: ${{ github.event.inputs.run_id != '' }}
         env:
           MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
           MODRINTH_VERSION_TYPE: release
