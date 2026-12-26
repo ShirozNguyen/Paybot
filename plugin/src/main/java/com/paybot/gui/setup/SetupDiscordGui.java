@@ -14,7 +14,7 @@ import org.bukkit.inventory.ItemStack;
  */
 public class SetupDiscordGui implements InventoryHolder {
 
-    public static final String TITLE = "§9§lCấu Hình Bot Discord §8(v7.0.0)";
+    public static final String TITLE = "§9§lCấu Hình Bot Discord";
 
     private final PayBotPlugin plugin;
     private final Inventory inventory;

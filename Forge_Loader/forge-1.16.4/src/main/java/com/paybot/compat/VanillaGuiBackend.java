@@ -60,7 +60,7 @@ public class VanillaGuiBackend implements GuiBackend {
                         @Override
                         public net.minecraft.world.item.ItemStack clicked(int slotId, int button, net.minecraft.world.inventory.ClickType clickType, net.minecraft.world.entity.player.Player player) {
                             // Chặn triệt để tất cả các loại click nguy hiểm có thể di chuyển / rút / thu gom / vứt item
-                            if (clickType == net.minecraft.world.inventory.ClickType.QUICK_MOVE || clickType == ClickType.QUICK_CRAFT
+                            if (clickType == net.minecraft.world.inventory.ClickType.QUICK_MOVE || clickType == net.minecraft.world.inventory.ClickType.QUICK_CRAFT
                                     || clickType == net.minecraft.world.inventory.ClickType.PICKUP_ALL
                                     || clickType == net.minecraft.world.inventory.ClickType.SWAP
                                     || clickType == net.minecraft.world.inventory.ClickType.CLONE

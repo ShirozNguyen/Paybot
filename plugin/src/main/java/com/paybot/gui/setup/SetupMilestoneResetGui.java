@@ -24,7 +24,7 @@ import org.bukkit.inventory.ItemStack;
  */
 public class SetupMilestoneResetGui implements InventoryHolder {
 
-    public static final String TITLE = "§3§lChu Kỳ Reset Mốc Nạp §8(v7.0.2)";
+    public static final String TITLE = "§3§lChu Kỳ Reset Mốc Nạp";
 
     private final PayBotPlugin plugin;
     private final Inventory inventory;

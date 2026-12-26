@@ -24,7 +24,7 @@ import java.util.*;
  */
 public class SetupMilestoneListGui implements InventoryHolder {
 
-    public static final String TITLE = "§d§lQuản Lý Mốc Nạp §8(v7.0.2)";
+    public static final String TITLE = "§d§lQuản Lý Mốc Nạp";
     public static final int[] MILESTONE_SLOTS = {
             10, 11, 12, 13, 14, 15, 16,
             19, 20, 21, 22, 23, 24, 25,

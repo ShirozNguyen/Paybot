@@ -175,7 +175,7 @@ public class TopupListGui {
         if (cmd.isEmpty()) cmd = mod.getConfig().getString("reward-command-bank", "").trim();
         if (cmd.isEmpty()) cmd = mod.getConfig().getString("reward-command", "").trim();
         if (cmd.isEmpty()) {
-            admin.sendSystemMessage(Component.literal("§c[Paybot] §fChưa cấu hình lệnh thưởng cho mệnh giá này! Không thể duyệt."));
+            admin.sendMessage(new TextComponent("§c[Paybot] §fChưa cấu hình lệnh thưởng cho mệnh giá này! Không thể duyệt."), ChatType.SYSTEM, net.minecraft.Util.NIL_UUID);
             return;
         }
         mod.getLocalOrderManager().updateBankStatus(b.invoiceId, LocalOrderManager.BANK_APPROVED);

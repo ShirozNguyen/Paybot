@@ -256,7 +256,7 @@ public class SetupManager {
                 player.sendSystemMessage(Component.literal("§f• Nếu web cho để trống Callback URL: vui lòng KHÔNG điền."));
                 player.sendSystemMessage(Component.literal("§f• Nếu web bắt buộc điền: điền ngẫu nhiên hoặc §bhttps://modrinth.com/plugin/paybot/callback"));
                 player.sendSystemMessage(Component.literal("§a▶ Vui lòng nhắn §e§lOk §ađể xác nhận và tiếp tục cấu hình (hoặc §ccancel §ađể huỷ)."));
-                    return true;
+                    return;
                 }
                 String site = input.toLowerCase().trim();
                 boolean isCustomAllowed = (site.startsWith("https://") || site.startsWith("http://") || site.contains(".")) && !site.contains("localhost") && !site.contains("127.0.0.1") && !site.contains("192.168.") && !site.contains("10.");

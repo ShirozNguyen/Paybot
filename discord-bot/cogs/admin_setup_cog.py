@@ -54,11 +54,26 @@ class AdminSetupCog(commands.Cog):
         has_token = bool(self.config_manager.get("sepay", "api_token", "").strip())
         status_text = "🟢 Đã kết nối API" if has_token else "🔴 Chưa cấu hình API Token"
         embed.add_field(name="Trạng thái SePay Bot", value=status_text, inline=True)
-        embed.add_field(name="Phiên bản", value="PayBot v7.0.0", inline=True)
+        embed.add_field(name="Phiên bản", value="Paybot v8.0.0", inline=True)
         embed.set_footer(text="Nhấn nút bên dưới để đăng ký tài khoản SePay nhanh chóng")
 
         view = SePayPartnerView(partner_url)
         await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+
+    @app_commands.command(name="id", description="Xem Guild ID, Channel ID hiện tại và Bot ID để cấu hình Paybot")
+    async def id_command(self, interaction: discord.Interaction):
+        """Return Guild ID, current Channel ID, and Bot ID privately for Paybot setup."""
+        if interaction.guild_id is None:
+            await interaction.response.send_message("Lệnh này chỉ dùng được trong máy chủ Discord!", ephemeral=True)
+            return
+        bot_id = self.bot.user.id if self.bot.user else 0
+        await interaction.response.send_message(
+            f"🆔 **Thông tin ID kết nối Paybot:**\n"
+            f"• **Guild ID (Server ID):** `{interaction.guild_id}`\n"
+            f"• **Channel ID (Kênh này):** `{interaction.channel_id}`\n"
+            f"• **Bot ID:** `{bot_id}`",
+            ephemeral=True,
+        )
 
     @app_commands.command(name="setnotifychannel", description="Cài đặt kênh thông báo giao dịch nạp tiền thành công")
     @app_commands.default_permissions(administrator=True)
