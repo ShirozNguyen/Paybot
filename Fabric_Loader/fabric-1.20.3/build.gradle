@@ -3,7 +3,7 @@ plugins {
 }
 
 base {
-    archivesName = "PayBot-Mod-Fabric-1.20.3"
+    archivesName = "Paybot-Mod-Fabric-1.20.3"
 }
 
 configurations {

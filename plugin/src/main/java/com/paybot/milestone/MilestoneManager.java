@@ -77,52 +77,51 @@ public final class MilestoneManager {
             return;
         }
 
-        workerPool.submit(() -> {
-            try {
-                int cycleId = dbService.getCurrentCycleId();
-                dbService.recordTopup(playerName, amount, cycleId);
-
-                long playerTotal = dbService.getPlayerCycleTotal(playerName, cycleId);
-                long serverTotal = dbService.getServerCycleTotal(cycleId);
-
-                if (cycleId == 1) {
-                    long legacyPlayer = queryPlayerTotalTopup(playerName);
-                    if (legacyPlayer > playerTotal) playerTotal = legacyPlayer;
-                    long legacyServer = queryServerTotalTopup();
-                    if (legacyServer > serverTotal) serverTotal = legacyServer;
-                }
-
-                // 1. Thẩm định mốc cá nhân
-                evaluationEngine.evaluatePlayerMilestones(
-                        playerName,
-                        playerTotal,
-                        serverTotal,
-                        this::dispatchConsoleCommand
-                );
-
-                // 2. Thẩm định mốc toàn server
-                Set<String> onlineNames = new HashSet<>();
-                for (Player p : Bukkit.getOnlinePlayers()) {
-                    if (p != null && p.getName() != null) onlineNames.add(p.getName());
-                }
-
-                Set<String> allNames = new HashSet<>(onlineNames);
-                for (OfflinePlayer op : Bukkit.getOfflinePlayers()) {
-                    if (op != null && op.getName() != null) allNames.add(op.getName());
-                }
-                allNames.addAll(onlineNames);
-
-                evaluationEngine.evaluateGlobalMilestones(
-                        serverTotal,
-                        onlineNames,
-                        allNames,
-                        this::dispatchConsoleCommand,
-                        (p, cmd) -> dbService.addOfflineReward(p, cmd, 0, cycleId)
-                );
-
-            } catch (Throwable t) {
-                plugin.getLogger().warning("[PayBot] Lỗi xử lý mốc nạp cho " + playerName + ": " + t.getMessage());
+        // Snapshot player sets on the owning server thread (Folia & Paper safe) before worker execution
+        com.paybot.utils.SchedulerUtils.runSync(plugin, () -> {
+            Set<String> onlineNames = new HashSet<>();
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                if (p != null && p.getName() != null) onlineNames.add(p.getName());
             }
+            Set<String> allNames = new HashSet<>(onlineNames);
+            for (OfflinePlayer op : Bukkit.getOfflinePlayers()) {
+                if (op != null && op.getName() != null) allNames.add(op.getName());
+            }
+
+            workerPool.submit(() -> {
+                try {
+                    int cycleId = dbService.getCurrentCycleId();
+                    dbService.recordTopup(playerName, amount, cycleId);
+
+                    long playerTotal = dbService.getPlayerCycleTotal(playerName, cycleId);
+                    long serverTotal = dbService.getServerCycleTotal(cycleId);
+
+                    if (cycleId == 1) {
+                        long legacyPlayer = queryPlayerTotalTopup(playerName);
+                        if (legacyPlayer > playerTotal) playerTotal = legacyPlayer;
+                        long legacyServer = queryServerTotalTopup();
+                        if (legacyServer > serverTotal) serverTotal = legacyServer;
+                    }
+
+                    evaluationEngine.evaluatePlayerMilestones(
+                            playerName,
+                            playerTotal,
+                            serverTotal,
+                            this::dispatchConsoleCommand
+                    );
+
+                    evaluationEngine.evaluateGlobalMilestones(
+                            serverTotal,
+                            onlineNames,
+                            allNames,
+                            this::dispatchConsoleCommand,
+                            (p, cmd) -> dbService.addOfflineReward(p, cmd, 0, cycleId)
+                    );
+
+                } catch (Throwable t) {
+                    plugin.getLogger().warning("[Paybot] Error evaluating milestones for " + playerName + ": " + t.getMessage());
+                }
+            });
         });
     }
 
@@ -152,11 +151,11 @@ public final class MilestoneManager {
 
     private void dispatchConsoleCommand(String command) {
         if (command == null || command.isBlank()) return;
-        Bukkit.getScheduler().runTask(plugin, () -> {
+        com.paybot.utils.SchedulerUtils.runSync(plugin, () -> {
             try {
                 Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command);
             } catch (Throwable t) {
-                plugin.getLogger().warning("[PayBot] Lỗi thực thi lệnh trao thưởng mốc [" + command + "]: " + t.getMessage());
+                plugin.getLogger().warning("[Paybot] Milestone reward command failed [" + command + "]: " + t.getMessage());
             }
         });
     }
@@ -164,7 +163,7 @@ public final class MilestoneManager {
     private void broadcastMessage(String message) {
         if (message == null || message.isBlank()) return;
         String colored = ChatColor.translateAlternateColorCodes('&', message);
-        Bukkit.getScheduler().runTask(plugin, () -> Bukkit.broadcastMessage(colored));
+        com.paybot.utils.SchedulerUtils.runSync(plugin, () -> Bukkit.broadcastMessage(colored));
     }
 
     private long queryPlayerTotalTopup(String playerName) {

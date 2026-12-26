@@ -6,6 +6,7 @@ import com.paybot.gui.setup.TransactionQueryService.UnifiedOrder;
 import com.paybot.managers.LocalOrderManager;
 import com.paybot.managers.RewardDispatcher;
 import com.paybot.milestone.MilestoneManager;
+import com.paybot.utils.SchedulerUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -15,15 +16,13 @@ import org.bukkit.inventory.ItemStack;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * TransactionApproveConfirmGui — v7.0.2 (Part 186)
- * TUÂN THỦ RULE 17: Container Menu 27 ô Xác nhận Duyệt đơn nạp tiền thủ công cho Admin.
- * <p>
- * Bố cục:
- * - Slot 11: Khối Ngọc Lục Bảo (Xác nhận duyệt & phát thưởng)
- * - Slot 13: Quyển Sách (Thông tin chi tiết đơn nạp)
- * - Slot 15: Khối Đá Đỏ (Hủy bỏ và quay lại danh sách đơn)
+ * 27-slot confirmation dialog for manual order approval with idempotency protection
+ * and reward-command configuration guards.
+ *
+ * @version 2.0.0
  */
 public class TransactionApproveConfirmGui implements InventoryHolder {
 
@@ -34,12 +33,13 @@ public class TransactionApproveConfirmGui implements InventoryHolder {
     private final UnifiedOrder order;
     private final String returnFilter;
     private final int returnPage;
+    private final AtomicBoolean processingGuard = new AtomicBoolean(false);
 
     public TransactionApproveConfirmGui(PayBotPlugin plugin, UnifiedOrder order, String returnFilter, int returnPage) {
         this.plugin = plugin;
         this.order = order;
         this.returnFilter = returnFilter != null ? returnFilter : "ALL";
-        this.returnPage = returnPage;
+        this.returnPage = Math.max(0, returnPage);
         this.inventory = Bukkit.createInventory(this, 27, TITLE);
         buildLayout();
     }
@@ -50,18 +50,16 @@ public class TransactionApproveConfirmGui implements InventoryHolder {
             inventory.setItem(i, border);
         }
 
-        // Slot 11: Nút Duyệt Đơn (Emerald)
         Material emerald = VanillaItemRegistry.resolveMaterial("EMERALD_BLOCK", "EMERALD");
         inventory.setItem(11, VanillaItemRegistry.createItem(emerald,
                 "§a§l✔ XÁC NHẬN DUYỆT ĐƠN NÀY",
                 "§7Thực hiện trao thưởng ngay cho người chơi:",
-                "§f• Player: §a" + order.getPlayerName(),
+                "§f• Người chơi: §a" + order.getPlayerName(),
                 "§f• Số tiền: §e" + String.format("%,d", order.getAmount()) + " VNĐ",
                 "§f• Hình thức: §b" + order.getType(),
                 "",
                 "§a▶ [Click] để DUYỆT NGAY & GIAO THƯỞNG"));
 
-        // Slot 13: Chi tiết đơn hàng (Book / Paper)
         Material book = VanillaItemRegistry.resolveMaterial("BOOK", "PAPER");
         inventory.setItem(13, VanillaItemRegistry.createItem(book,
                 "§e§lThông Tin Đơn Nạp: §f" + order.getOrderId(),
@@ -72,24 +70,49 @@ public class TransactionApproveConfirmGui implements InventoryHolder {
                 "§7Thời gian: §f" + order.getFormattedDate(),
                 "§7Trạng thái hiện tại: §e" + order.getRawStatus()));
 
-        // Slot 15: Nút Hủy Bỏ (Redstone)
         Material redstone = VanillaItemRegistry.resolveMaterial("REDSTONE_BLOCK", "REDSTONE");
         inventory.setItem(15, VanillaItemRegistry.createItem(redstone,
                 "§c§l✖ HỦY BỎ / QUAY LẠI",
                 "§7Không duyệt đơn này và quay lại danh sách.",
                 "",
-                "§c▶ [Click] để đóng menu xác nhận"));
+                "§c▶ [Click] để quay lại"));
     }
 
     public void executeApproval(Player admin) {
-        if (order == null || plugin == null) return;
+        if (order == null || plugin == null || admin == null) {
+            return;
+        }
+        if (!processingGuard.compareAndSet(false, true)) {
+            return;
+        }
 
         try {
+            if (!order.isApprovable()) {
+                admin.sendMessage("§c[Paybot] ✗ Đơn này chưa ở trạng thái hợp lệ để duyệt (" + order.getRawStatus() + ").");
+                reopenList(admin);
+                return;
+            }
+
             String typeStr = (order.getType() == OrderType.BANK) ? "bank" : "card";
             List<String> rawCmds = RewardDispatcher.resolveRewardCmds(plugin, order.getAmount(), typeStr);
-            String rewardAmt = RewardDispatcher.computeRewardAmt(plugin, order.getAmount(), typeStr);
+            if (rawCmds == null || rawCmds.isEmpty()) {
+                admin.sendMessage("§c[Paybot] ✗ Chưa cấu hình lệnh thưởng cho mệnh giá "
+                        + String.format("%,d", order.getAmount()) + " VNĐ (" + typeStr + "). Vào /paybot → Lệnh Thưởng để cài trước!");
+                reopenList(admin);
+                return;
+            }
 
-            // 1. Thực thi lệnh thưởng hoặc đưa vào hàng chờ offline
+            LocalOrderManager lom = plugin.getLocalOrderManager();
+            boolean claimed = (order.getType() == OrderType.BANK)
+                    ? lom.claimBankOrderForReward(order.getOrderId())
+                    : lom.claimCardOrderForReward(order.getOrderId());
+            if (!claimed) {
+                admin.sendMessage("§e[Paybot] ⚠ Đơn " + order.getOrderId() + " đã được duyệt hoặc đang xử lý trước đó.");
+                reopenList(admin);
+                return;
+            }
+
+            String rewardAmt = RewardDispatcher.computeRewardAmt(plugin, order.getAmount(), typeStr);
             boolean deliveredNow = RewardDispatcher.dispatchOrQueue(
                     plugin,
                     UUID.randomUUID().toString(),
@@ -102,54 +125,50 @@ public class TransactionApproveConfirmGui implements InventoryHolder {
                     ""
             );
 
-            // 2. Cập nhật trạng thái đơn sang APPROVED
             if (order.getType() == OrderType.BANK) {
-                plugin.getLocalOrderManager().updateBankStatus(order.getOrderId(), LocalOrderManager.BANK_APPROVED);
+                lom.updateBankStatus(order.getOrderId(), LocalOrderManager.BANK_APPROVED);
             } else {
-                plugin.getLocalOrderManager().updateCardStatus(order.getOrderId(), LocalOrderManager.CARD_APPROVED, "Admin duyệt thủ công");
+                lom.updateCardStatus(order.getOrderId(), LocalOrderManager.CARD_APPROVED, "Admin approved manually");
             }
 
-            // 3. Kích hoạt tính mốc nạp tích lũy
             if (MilestoneManager.getInstance() != null) {
                 MilestoneManager.getInstance().onPaymentApproved(order.getPlayerName(), order.getAmount());
             }
 
-            admin.sendMessage("§a[PayBot Setup] §f✓ Đã DUYỆT THÀNH CÔNG đơn §e" + order.getOrderId()
-                    + " §fcho người chơi §a" + order.getPlayerName() + " §7(Số tiền: §e"
-                    + String.format("%,d", order.getAmount()) + " VNĐ§7)!");
+            admin.sendMessage("§a[Paybot] §f✓ Đã duyệt thành công đơn §e" + order.getOrderId()
+                    + " §fcho §a" + order.getPlayerName() + " §7(§e"
+                    + String.format("%,d", order.getAmount()) + " VNĐ§7).");
 
             if (deliveredNow) {
-                admin.sendMessage("§a[PayBot Setup] §f✓ Người chơi đang online — phần thưởng đã được trao ngay lập tức!");
+                admin.sendMessage("§a[Paybot] §f✓ Người chơi đang online — phần thưởng đã được trao ngay!");
             } else {
-                admin.sendMessage("§e[PayBot Setup] §fℹ Người chơi đang offline — phần thưởng đã được lưu vào hàng chờ tự nhận khi vào lại!");
+                admin.sendMessage("§e[Paybot] §fNgười chơi đang offline — phần thưởng đã lưu hàng chờ tự nhận khi vào lại.");
             }
 
-            plugin.getLogger().info("[PayBot] Admin " + admin.getName() + " đã duyệt thủ công đơn " + order.getOrderId()
-                    + " (" + order.getPlayerName() + ", " + order.getAmount() + " VND).");
+            plugin.getLogger().info("[Paybot] Admin " + admin.getName() + " manually approved order "
+                    + order.getOrderId() + " (" + order.getPlayerName() + ", " + order.getAmount() + " VND).");
 
         } catch (Throwable t) {
-            admin.sendMessage("§c[PayBot Setup] ✗ Lỗi khi duyệt đơn: " + t.getMessage());
-            plugin.getLogger().warning("[PayBot] Lỗi duyệt đơn " + order.getOrderId() + ": " + t.getMessage());
+            admin.sendMessage("§c[Paybot] ✗ Lỗi khi duyệt đơn: " + t.getMessage());
+            plugin.getLogger().warning("[Paybot] Error approving order " + order.getOrderId() + ": " + t.getMessage());
         }
 
-        // Mở lại Transaction Manager
-        new SetupTransactionManagerGui(plugin, returnFilter, returnPage).open(admin);
+        reopenList(admin);
     }
 
-    public UnifiedOrder getOrder() {
-        return order;
+    private void reopenList(Player admin) {
+        SchedulerUtils.runForPlayer(plugin, admin,
+                () -> new SetupTransactionManagerGui(plugin, returnFilter, returnPage).open(admin));
     }
 
-    public String getReturnFilter() {
-        return returnFilter;
-    }
-
-    public int getReturnPage() {
-        return returnPage;
-    }
+    public UnifiedOrder getOrder() { return order; }
+    public String getReturnFilter() { return returnFilter; }
+    public int getReturnPage() { return returnPage; }
 
     public void open(Player player) {
-        if (player != null) player.openInventory(this.inventory);
+        if (player != null) {
+            player.openInventory(this.inventory);
+        }
     }
 
     @Override

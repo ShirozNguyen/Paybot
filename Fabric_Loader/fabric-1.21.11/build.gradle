@@ -24,6 +24,7 @@ version = rootProps.getProperty('mod_version')
 group = 'com.paybot'
 
 repositories {
+    maven { url = 'https://maven.architectury.dev/' }
     maven { url = 'https://repo.faststats.dev/releases' }
     mavenCentral()
     maven { url = 'https://maven.fabricmc.net/' }
@@ -41,7 +42,7 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 base {
-    archivesName = "PayBot-Mod-Fabric-1.21.11"
+    archivesName = "Paybot-Mod-Fabric-1.21.11"
 }
 
 configurations {
@@ -62,6 +63,7 @@ dependencies {
 
     modImplementation "net.fabricmc:fabric-loader:${project.fabric_loader_version}"
     modApi "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    modApi "dev.architectury:architectury-fabric:19.0.1"
 
     // Direct shaded libraries for Fabric & Quilt
     shadowBundle 'org.xerial:sqlite-jdbc:3.45.3.0'

@@ -169,10 +169,8 @@ public final class RewardDispatcher {
                  .replace("[amount]",     safeAmt)       // placeholder chuẩn
                  .replace("{amount}",     safeAmt)       // alias bot Discord
                  .replace("%amount%",     safeAmt)       // placeholder phổ biến
-                 .replace("[So luong]",   safeAmt)       // backward compat
-                 .replace("[Số lượng]",   safeAmt)       // backward compat
-                 .replace("playername",   safePlayer)    // backward compat (bare)
-                 .replace("amount",       safeAmt);      // backward compat (bare)
+                 .replace("[So luong]",   safeAmt)
+                 .replace("[Số lượng]",   safeAmt);
         if (cmd.startsWith("/")) cmd = cmd.substring(1);
         return cmd;
     }

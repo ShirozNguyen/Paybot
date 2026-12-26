@@ -33,7 +33,10 @@ public final class NapBankGui {
         }
 
         PayBotGuiHolder holder = new PayBotGuiHolder(PayBotGuiHolder.GuiType.NAP_BANK);
-        Inventory inv = Bukkit.createInventory(holder, 54, "§6§lNạp tiền ngân hàng");
+        String customTitle = plugin.getConfig().getString("gui.title-bank", "§6§lNạp tiền ngân hàng");
+        if (customTitle == null || customTitle.trim().isEmpty()) customTitle = "§6§lNạp tiền ngân hàng";
+        customTitle = org.bukkit.ChatColor.translateAlternateColorCodes('&', customTitle);
+        Inventory inv = Bukkit.createInventory(holder, 54, customTitle);
         holder.setInventory(inv);
         fillGlass(inv);
 

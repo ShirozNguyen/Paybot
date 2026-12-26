@@ -30,8 +30,8 @@ public final class NapBankCommand implements CommandExecutor {
             sender.sendMessage(PayBotPlugin.f("§c[PayBot] §fLệnh này chỉ dành cho player!"));
             return true;
         }
-        if (!DynamicPaymentCommandRegistry.getInstance().isBankEnabled() && !player.hasPermission("paybot.admin")) {
-            player.sendMessage("§c[PayBot] Lệnh này đã bị admin vô hiệu hoá!");
+        if (!DynamicPaymentCommandRegistry.getInstance().isBankEnabled() && !player.hasPermission("naptien.admin")) {
+            player.sendMessage("§c[Paybot] Lệnh này hiện đang được tạm khóa bởi quản trị viên!");
             return true;
         }
 
@@ -195,9 +195,8 @@ public final class NapBankCommand implements CommandExecutor {
     }
 
     /**
-     * v5.0.0 — PRIMARY: VietQR.io template "qr_only" — chỉ ảnh QR thuần,
-     * KHÔNG logo, KHÔNG tên ngân hàng/khung VietQR. Không cần API key.
-     * Docs: https://www.vietqr.io/danh-sach-api/link-tao-ma-vietqr
+     * Primary VietQR.io image template ("qr_only") without API key requirement.
+     * Reference: https://vietqr.io
      */
     private static String buildVietQRUrl(PayBotPlugin plugin, String bankName, String bankAccount, int amount, String invoiceId) {
         try {

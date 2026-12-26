@@ -25,7 +25,8 @@ configurations {
 }
 
 dependencies {
-    // ── Compile-only: Paper cung cấp tại runtime ─────────────────────────────
+    faststatsBundle project(':paybot-core')
+    // Compile-only: Paper runtime APIs
     compileOnly 'io.papermc.paper:paper-api:1.20.1-R0.1-SNAPSHOT'
     compileOnly 'me.clip:placeholderapi:2.11.6'
 
@@ -59,7 +60,8 @@ tasks.withType(JavaCompile) {
 }
 
 jar {
-    archiveFileName = "PayBot-Plugin-${version}.jar"
+    dependsOn(':paybot-core:jar')
+    archiveFileName = "Paybot-Plugin-${version}.jar"
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from {
         configurations.faststatsBundle.collect { it.isDirectory() ? it : zipTree(it) }

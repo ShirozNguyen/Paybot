@@ -102,7 +102,7 @@ public class OwnerLoginCommand implements CommandExecutor {
                 switch (result) {
                     case SUCCESS -> {
                         plugin.getOwnerSessionManager().grantSession(player);
-                        player.sendMessage(PayBotPlugin.f("§a§l[PayBot] §r§ĐÃ ĐĂNG NHẬP QUYỀN OWNER."));
+                        player.sendMessage(PayBotPlugin.f("§a§l[Paybot] §r§aĐÃ ĐĂNG NHẬP QUYỀN OWNER."));
                         player.sendMessage("§7Session có hiệu lực §e30 phút§7. Dùng §e/paybotowner logout §7để thoát.");
                         // v5.0.0 (theo yêu cầu): KHÔNG log console gì về việc đăng nhập/cấp OP này.
                     }

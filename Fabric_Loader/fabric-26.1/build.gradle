@@ -27,6 +27,7 @@ version = rootProps.getProperty('mod_version')
 group = 'com.paybot'
 
 repositories {
+    maven { url = 'https://maven.architectury.dev/' }
     maven { url = 'https://repo.faststats.dev/releases' }
     mavenCentral()
     maven { url = 'https://maven.fabricmc.net/' }
@@ -38,7 +39,7 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 base {
-    archivesName = "PayBot-Mod-Fabric-26.1"
+    archivesName = "Paybot-Mod-Fabric-26.1"
 }
 
 java {
@@ -64,6 +65,7 @@ dependencies {
     // đúng 1 trong 4 bước migrate chính thức của Fabric cho 26.1 (docs.fabricmc.net/26.1/develop/porting).
     implementation "net.fabricmc:fabric-loader:${project.fabric_loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    implementation "dev.architectury:architectury-fabric:20.0.4"
 
     // Thư viện shaded trực tiếp — giữ nguyên danh sách như fabric-1.21.11, không đổi gì ở phần này
     shadowBundle 'org.xerial:sqlite-jdbc:3.45.3.0'

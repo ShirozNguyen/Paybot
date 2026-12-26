@@ -1,11 +1,10 @@
 package com.paybot.gui.setup;
 
 import com.paybot.PayBotPlugin;
-import com.paybot.compat.SafeItemFallbackResolver;
 import com.paybot.commands.DynamicPaymentCommandRegistry;
+import com.paybot.compat.SafeItemFallbackResolver;
 import com.paybot.managers.PlayerCooldownManager;
 import org.bukkit.Bukkit;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -16,13 +15,13 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * SetupMainHubGui — v7.0.0 Part 172
- * Master Setup Hub 54 ô trung tâm của PayBot, khớp chuẩn 100% bản mô phỏng paybot_setup_gui.html.
- * Tuân thủ Quy tắc 17: Tách biệt hoàn toàn thành 1 class đơn nhiệm độc lập.
+ * Master 54-slot administrative setup hub for Paybot.
+ *
+ * @version 2.0.0
  */
 public class SetupMainHubGui implements InventoryHolder {
 
-    public static final String TITLE = "§6§lPayBot Master Setup Hub";
+    public static final String TITLE = "§6§lPaybot Master Setup Hub";
 
     private final PayBotPlugin plugin;
     private final Inventory inventory;
@@ -41,22 +40,27 @@ public class SetupMainHubGui implements InventoryHolder {
 
         boolean bankOn = DynamicPaymentCommandRegistry.getInstance().isBankEnabled();
         boolean cardOn = DynamicPaymentCommandRegistry.getInstance().isCardEnabled();
-        String prefix = plugin.getConfig().getString("sepay.prefix", "PAYBOT_");
-        int pollSec = plugin.getConfig().getInt("sepay.poll-seconds", 30);
-        String cardSite = plugin.getConfig().getString("card.partner-url", "thesieure.com");
-        String partnerId = plugin.getConfig().getString("card.partner-id", "(Chưa đặt)");
+        String prefix = plugin.getConfig().getString("sepay.prefix",
+                plugin.getConfig().getString("transfer-content.prefix", "NAP"));
+        int pollSec = plugin.getConfig().getInt("sepay.poll-interval-seconds",
+                plugin.getConfig().getInt("sepay-api.poll-interval-seconds", 10));
+        String cardSite = plugin.getConfig().getString("card.partner-url",
+                plugin.getConfig().getString("card-api.site", "thesieure.com"));
+        String partnerId = plugin.getConfig().getString("card.partner-id",
+                plugin.getConfig().getString("card-api.partner-id", "(Chưa đặt)"));
+        if (partnerId.isEmpty()) partnerId = "(Chưa đặt)";
         String dbType = plugin.getConfig().getString("database-type", "SQLite");
         int cdQr = PlayerCooldownManager.getInstance().getQrMapSeconds();
         int cdCard = PlayerCooldownManager.getInstance().getCardSubmitSeconds();
         boolean msEnabled = plugin.getConfig().getBoolean("milestones.enabled", false);
+        boolean discordOn = plugin.getConfig().getBoolean("discord.enabled", false);
 
-        // ── HÀNG 2: CÁC CỔNG THANH TOÁN & NẠP (Slots 10, 12, 14, 16) ──────────────
-        // Slot 10: SePay Gateway
+        // Row 2: Payment gateways, rewards, milestones
         inventory.setItem(10, createGuiItem("emerald_block", "emerald", "gold_block",
                 "§e§lCài Đặt SePay & Ngân Hàng",
                 Arrays.asList(
                         "§7Cấu hình API Token, Ngân hàng, STK,",
-                        "§7Prefix mã nạp, và định dạng VietQR.",
+                        "§7Prefix mã nạp và định dạng VietQR.",
                         "",
                         "§a• Trạng thái: " + (bankOn ? "§aBẬT (/napbank MỞ)" : "§cTẮT (/napbank ĐÓNG)"),
                         "§a• Prefix: §f" + prefix,
@@ -65,12 +69,11 @@ public class SetupMainHubGui implements InventoryHolder {
                         "§e▶ [Click] để mở menu SePay"
                 )));
 
-        // Slot 12: Thẻ Cào
         inventory.setItem(12, createGuiItem("gold_block", "gold_ingot", "iron_block",
                 "§6§lCài Đặt Thẻ Cào (Web Chuẩn)",
                 Arrays.asList(
-                        "§7Tích hợp cổng gạch thẻ uy tín đã kiểm chứng.",
-                        "§7Tự động duyệt thẻ cào trong 5-15 giây.",
+                        "§7Tích hợp cổng gạch thẻ tự động.",
+                        "§7Tự động đối soát và trao thưởng.",
                         "",
                         "§a• Trạng thái: " + (cardOn ? "§aBẬT (/napthe MỞ)" : "§cTẮT (/napthe ĐÓNG)"),
                         "§a• Site đối tác: §b" + cardSite,
@@ -79,7 +82,6 @@ public class SetupMainHubGui implements InventoryHolder {
                         "§e▶ [Click] để mở menu Thẻ Cào"
                 )));
 
-        // Slot 14: Lệnh Thưởng Nạp
         inventory.setItem(14, createGuiItem("diamond", "emerald", "gold_ingot",
                 "§a§lLệnh Thưởng Nạp Thành Công",
                 Arrays.asList(
@@ -87,12 +89,9 @@ public class SetupMainHubGui implements InventoryHolder {
                         "§e• Tách biệt cấu hình riêng Bank và Thẻ Cào.",
                         "§e• Hỗ trợ cấu hình riêng cho từng mệnh giá (;;).",
                         "",
-                        "§a• Pháo hoa & Âm thanh: §fBẬT",
-                        "",
                         "§e▶ [Click] để cài đặt Lệnh Thưởng"
                 )));
 
-        // Slot 16: Quản Lý Mốc Nạp
         inventory.setItem(16, createGuiItem("nether_star", "diamond", "diamond",
                 "§d§lQuản Lý Mốc Nạp (Milestones)",
                 Arrays.asList(
@@ -100,125 +99,102 @@ public class SetupMainHubGui implements InventoryHolder {
                         "§7Hỗ trợ phân chia Mốc Cá Nhân & Mốc Server.",
                         "§7Chu kỳ tự động Reset định kỳ hoặc Reset ngay.",
                         "",
-                        "§f• Trạng thái hệ thống: " + (msEnabled ? "§aBẬT" : "§cTẮT (Mặc định)"),
-                        "§7(Không kích hoạt mặc định, an toàn tuyệt đối)",
+                        "§f• Trạng thái hệ thống: " + (msEnabled ? "§aBẬT" : "§cTẮT"),
                         "",
                         "§e▶ [Click] để quản lý Mốc Nạp"
                 )));
 
-        // ── HÀNG 3: HỆ THỐNG & QUẢN TRỊ (Slots 19, 21, 23, 25) ────────────────────
-        // Slot 19: CSDL
+        // Row 3: System & Administration
         inventory.setItem(19, createGuiItem("redstone_block", "redstone", "redstone",
                 "§b§lCơ Sở Dữ Liệu & Hệ Thống",
                 Arrays.asList(
-                        "§7Cấu hình SQLite / MySQL (Host, Port, User, Pass).",
-                        "§c⚠ Nếu CSDL lỗi: Tự tắt Mod/Plugin & tắt Server để bảo vệ dữ liệu.",
-                        "§c⚠ TUYỆT ĐỐI KHÔNG FALLBACK tự ý.",
+                        "§7Cấu hình SQLite / MySQL (Host, Port, DB, User, Pass).",
+                        "§7Kiểm tra kết nối trực tiếp trước khi lưu.",
                         "",
-                        "§a• CSDL: §f" + dbType,
+                        "§a• CSDL đang dùng: §f" + dbType,
                         "",
                         "§e▶ [Click] để vào cấu hình CSDL"
                 )));
 
-        // Slot 21: Player GUI
         inventory.setItem(21, createGuiItem("painting", "item_frame", "book",
                 "§a§lTùy Biến Giao Diện Player GUI",
                 Arrays.asList(
-                        "§7Custom Name & Lore từng cục len nhà mạng.",
-                        "§a• 9 Cục len nhà mạng dàn đều trọn vẹn trên 1 hàng duy nhất!",
+                        "§7Tùy biến Tên hiển thị & Lore 9 nhà mạng và 9 mệnh giá Bank.",
                         "§7Tùy chỉnh riêng tiêu đề Container /napbank & /napthe.",
-                        "§7Hỗ trợ mã màu Hex, Gradient, PlaceholderAPI.",
+                        "§7Hỗ trợ mã màu Hex, Gradient và PlaceholderAPI.",
                         "",
                         "§e▶ [Click] để tùy biến Player GUI"
                 )));
 
-        // Slot 23: Lịch Sử & Lọc Đơn
         inventory.setItem(23, createGuiItem("writable_book", "book", "paper",
                 "§e§lLịch Sử & Bộ Lọc Đơn Nạp",
                 Arrays.asList(
-                        "§7Bộ lọc động 100%: Chờ duyệt, Thành công, Thất bại.",
-                        "§7Lọc theo Bank / Thẻ cào, duyệt đơn nạp thủ công.",
+                        "§7Bộ lọc động: Tất cả, Chờ duyệt, Thành công, Thất bại.",
+                        "§7Xem chi tiết đơn và duyệt thủ công an toàn.",
                         "",
                         "§e▶ [Click] để mở Lịch sử Đơn nạp"
                 )));
 
-        // Slot 25: Test Simulation
         inventory.setItem(25, createGuiItem("brewing_stand", "potion", "glass_bottle",
                 "§c§lGiả Lập Nạp Thử (Test Simulation)",
                 Arrays.asList(
-                        "§7Mô phỏng nạp tiền ảo (Bank & Thẻ cào).",
-                        "§7Đầy đủ 9 mệnh giá & 9 nhà mạng.",
+                        "§7Mô phỏng nạp tiền ảo cho cả Bank & Thẻ cào.",
+                        "§7Đầy đủ 9 mệnh giá (10k → 1 triệu) & số tiền tùy ý.",
                         "",
                         "§e▶ [Click] để vào Giả lập nạp ảo"
                 )));
 
-        // ── HÀNG 4: BẢO MẬT & COOLDOWN (Slots 29, 31, 33) ──────────────────────────
-        // Slot 29: Cooldown QR Map
+        // Row 4: Cooldowns & Discord Bridge (exact slot parity with SetupGuiListener)
         inventory.setItem(29, createGuiItem("clock", "compass", "paper",
-                "§e§lCooldown Tạo QR Map: §b" + cdQr + " giây",
+                "§e§lCooldown Tạo QR Map: §b" + (cdQr == 0 ? "TẮT" : cdQr + " giây"),
                 Arrays.asList(
-                        "§7Thời gian giãn cách tối thiểu giữa 2 lần player",
-                        "§7gõ lệnh tạo bản đồ VietQR (/napbank).",
-                        "§c• Chống spam Packet tạo map tràn RAM server.",
-                        "§f• Định dạng: Số nguyên dương (giây)",
+                        "§7Thời gian giãn cách giữa 2 lần tạo mã VietQR (/napbank).",
+                        "§a• Hiện tại: §e" + (cdQr == 0 ? "TẮT (0s)" : cdQr + "s"),
                         "",
-                        "§a• Hiện tại: §e" + cdQr + "s",
-                        "§7(Left-Click: xoay vòng 5s->10s->15s->30s->60s)",
-                        "§7(Shift-Click: nhập số giây tùy ý qua Chat)"
+                        "§e▶ [Click Trái] xoay vòng 0s → 5s → 10s → 15s → 30s → 60s",
+                        "§b▶ [Shift + Click] nhập số giây tùy ý qua Chat"
                 )));
 
-        // Slot 31: Bảo Mật Chat & Network Zero-Leak
-        inventory.setItem(31, createGuiItem("shield", "iron_door", "obsidian",
-                "§b§lBảo Mật Chat & Network Zero-Leak",
+        inventory.setItem(31, createGuiItem("repeater", "redstone_torch", "lever",
+                "§6§lCooldown Gửi Thẻ Cào: §b" + (cdCard == 0 ? "TẮT" : cdCard + " giây"),
                 Arrays.asList(
-                        "§7Chặn bắt gói Netty Packet trước pipeline Minecraft.",
-                        "§7Loại bỏ hoàn toàn rò rỉ mã PIN, Serial, Token",
-                        "§7khỏi Console Server và file latest.log.",
-                        "§a• Trạng thái: §aHoạt động toàn diện 102 targets"
-                )));
-
-        // Slot 33: Cooldown Gửi Thẻ
-        inventory.setItem(33, createGuiItem("repeater", "redstone_torch", "lever",
-                "§6§lCooldown Gửi Thẻ Cào: §b" + cdCard + " giây",
-                Arrays.asList(
-                        "§7Thời gian giãn cách tối thiểu giữa 2 lần player",
-                        "§7gửi thông tin thẻ cào lên cổng gạch thẻ (/napthe).",
-                        "§c• Chống spam DDoS làm cổng gạch thẻ trả mã lỗi 429.",
-                        "§f• Định dạng: Số nguyên dương (giây)",
+                        "§7Thời gian giãn cách giữa 2 lần gửi thẻ cào (/napthe).",
+                        "§a• Hiện tại: §e" + (cdCard == 0 ? "TẮT (0s)" : cdCard + "s"),
                         "",
-                        "§a• Hiện tại: §e" + cdCard + "s",
-                        "§7(Left-Click: xoay vòng 15s->30s->45s->60s->120s)",
-                        "§7(Shift-Click: nhập số giây tùy ý qua Chat)"
+                        "§e▶ [Click Trái] xoay vòng 0s → 10s → 15s → 30s → 60s → 120s",
+                        "§b▶ [Shift + Click] nhập số giây tùy ý qua Chat"
                 )));
 
-        // ── HÀNG 6: THANH ĐIỀU HƯỚNG & HỆ THỐNG (Slots 47, 49, 51) ─────────────────
-        // Slot 47: Reload Cấu Hình
+        inventory.setItem(33, createGuiItem("ender_eye", "ender_pearl", "book",
+                "§9§lCấu Hình Bot Discord",
+                Arrays.asList(
+                        "§7Kết nối Paybot với Bot Discord thông báo giao dịch.",
+                        "§a• Trạng thái: " + (discordOn ? "§aĐang BẬT" : "§cĐang TẮT"),
+                        "",
+                        "§e▶ [Click] để cấu hình Bot Discord"
+                )));
+
+        // Row 6: Reload, Close, Status
         inventory.setItem(47, createGuiItem("nether_star", "command_block", "compass",
                 "§a§lNạp Lại Toàn Bộ Cấu Hình (/paybot reload)",
                 Arrays.asList(
-                        "§7Đọc lại toàn bộ file cấu hình từ ổ đĩa và áp dụng ngay.",
-                        "§a• Cơ chế: Mọi thay đổi trong Menu đều được tự động ngầm reload.",
-                        "§e• Nhấn nút này nếu tương tác chưa nhận hoặc cần force reload.",
-                        "",
+                        "§7Đọc lại toàn bộ cấu hình từ ổ đĩa và áp dụng ngay.",
                         "§f• Lệnh chat: §b/paybot reload",
                         "",
                         "§e▶ [Click] để Nạp lại ngay"
                 )));
 
-        // Slot 49: Đóng Menu
         inventory.setItem(49, createGuiItem("barrier", "redstone_block", "bedrock",
                 "§c§lĐóng Menu",
                 Arrays.asList("§7Nhấn để thoát giao diện cài đặt.")
         ));
 
-        // Slot 51: Trạng Thái Lưu Trữ & Đồng Bộ (Auto-Reload Live)
-        inventory.setItem(51, createGuiItem("book", "book", "paper",
-                "§b§lTrạng Thái Lưu Trữ & Đồng Bộ",
+        inventory.setItem(51, createGuiItem("shield", "book", "paper",
+                "§b§lBảo Mật & Trạng Thái Đồng Bộ",
                 Arrays.asList(
-                        "§7Mọi thao tác chỉnh sửa đều được tự động lưu vào đĩa",
-                        "§7và tự động ngầm reload vào bộ nhớ runtime O(1).",
-                        "",
-                        "§a• Cơ chế ngầm: §fHoạt động Live 100%"
+                        "§7• Bảo mật ẩn dữ liệu nhạy cảm khi nhập chat: §aBẬT",
+                        "§7• Tự động lưu và đồng bộ cấu hình trực tiếp: §aBẬT",
+                        "§7• Phiên bản hiện tại: §ePaybot v8.0.0"
                 )));
     }
 
@@ -240,7 +216,9 @@ public class SetupMainHubGui implements InventoryHolder {
     }
 
     public void open(Player player) {
-        if (player != null) player.openInventory(this.inventory);
+        if (player != null) {
+            player.openInventory(this.inventory);
+        }
     }
 
     @Override

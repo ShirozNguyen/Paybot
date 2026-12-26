@@ -73,7 +73,7 @@ public class SmartConfigMerger {
 
             if (!toAppend.isEmpty()) {
                 // Append vào cuối file, đảm bảo file kết thúc bằng newline
-                try (PrintWriter pw = new PrintWriter(new FileWriter(liveFile, true))) {
+                try (PrintWriter pw = new PrintWriter(new OutputStreamWriter(new FileOutputStream(liveFile, true), StandardCharsets.UTF_8))) {
                     for (String line : toAppend) pw.println(line);
                 }
             }
@@ -167,7 +167,7 @@ public class SmartConfigMerger {
 
             if (added > 0 || removed > 0 || commentsRestored > 0) {
                 keptLines.addAll(toAppend);
-                try (PrintWriter pw = new PrintWriter(new FileWriter(liveFile, false))) {
+                try (PrintWriter pw = new PrintWriter(new OutputStreamWriter(new FileOutputStream(liveFile, false), StandardCharsets.UTF_8))) {
                     for (String line : keptLines) pw.println(line);
                 }
             }

@@ -80,7 +80,7 @@ public class SetupManager {
         SEPAY_ASK_TUTORIAL, SEPAY_TUTORIAL,
         SEPAY_API_TOKEN, SEPAY_CHOOSE_ACCOUNT,
         // Card API setup (bao gồm channel-id)
-        CARD_SITE, CARD_PARTNER_ID, CARD_PARTNER_KEY, CARD_CHANNEL_ID,
+        CARD_CALLBACK_NOTICE, CARD_SITE, CARD_PARTNER_ID, CARD_PARTNER_KEY, CARD_CHANNEL_ID,
         // Reward setup
         REWARD_CMD_CARD, REWARD_CMD_BANK,
         // Denom edit
@@ -89,6 +89,8 @@ public class SetupManager {
 
     public static class Session {
         public Step   step       = Step.NONE;
+        public boolean cardNoticeAcked = false;
+        public Step pendingCardStep = Step.CARD_SITE;
         public String apiSite    = "";  // card setup: site đang cấu hình
         public String partnerId  = "";  // card setup: partner ID tạm thời
         public String editDenom  = "";
@@ -236,9 +238,29 @@ public class SetupManager {
             // v5.0.3 FIX: case CARD_SITE bị thiếu hoàn toàn — nhập site ở bước [1/4]
             // trước đây rơi vào default -> huỷ session. Logic validate mirror đúng
             // theo nhánh /cardsetup <site> (argument) đã có sẵn trong CommandRegistry.
+                        case CARD_CALLBACK_NOTICE -> {
+                if ("ok".equalsIgnoreCase(input.trim())) {
+                    s.cardNoticeAcked = true;
+                    s.step = s.pendingCardStep;
+                player.sendSystemMessage(Component.literal("§a[Paybot] §f✓ Đã xác nhận lưu ý Callback URL. Mời nhập tiếp thông tin cổng thẻ:"));
+                } else {
+                player.sendSystemMessage(Component.literal("§e[Paybot] §fVui lòng nhắn §a§lOk §fđể xác nhận lưu ý Callback URL trước khi cấu hình thẻ (hoặc §ccancel §fđể huỷ):"));
+                }
+            }
             case CARD_SITE -> {
+                if (!s.cardNoticeAcked) {
+                    s.pendingCardStep = Step.CARD_SITE;
+                    s.step = Step.CARD_CALLBACK_NOTICE;
+                player.sendSystemMessage(Component.literal("§c§l⚖ MIỄN TRỪ PHÁP LÝ: §7Paybot không liên kết & không chịu trách nhiệm về uy tín/rủi ro từ web bên thứ 3 (kể cả web gợi ý lẫn web tự nhập)."));
+                player.sendSystemMessage(Component.literal("§e§l⚠ LƯU Ý QUAN TRỌNG: Paybot tự gọi web gạch thẻ, KHÔNG cần Callback URL."));
+                player.sendSystemMessage(Component.literal("§f• Nếu web cho để trống Callback URL: vui lòng KHÔNG điền."));
+                player.sendSystemMessage(Component.literal("§f• Nếu web bắt buộc điền: điền ngẫu nhiên hoặc §bhttps://modrinth.com/plugin/paybot/callback"));
+                player.sendSystemMessage(Component.literal("§a▶ Vui lòng nhắn §e§lOk §ađể xác nhận và tiếp tục cấu hình (hoặc §ccancel §ađể huỷ)."));
+                    return true;
+                }
                 String site = input.toLowerCase().trim();
-                if (!com.paybot.managers.StandaloneCardProcessor.getSupportedSites().containsKey(site)) {
+                boolean isCustomAllowed = (site.startsWith("https://") || site.startsWith("http://") || site.contains(".")) && !site.contains("localhost") && !site.contains("127.0.0.1") && !site.contains("192.168.") && !site.contains("10.");
+                if (!com.paybot.managers.StandaloneCardProcessor.getSupportedSites().containsKey(site) && !isCustomAllowed) {
                     String sites = String.join(", ", com.paybot.managers.StandaloneCardProcessor.getSupportedSites().keySet());
                     player.sendSystemMessage(Component.literal("§c[PayBot] §fSite không hợp lệ. Dùng: §f" + sites));
                     player.sendSystemMessage(Component.literal("§7(cancel để huỷ)"));

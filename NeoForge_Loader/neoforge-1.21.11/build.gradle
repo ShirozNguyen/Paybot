@@ -16,6 +16,7 @@ version = rootProps.getProperty('mod_version')
 group = 'com.paybot'
 
 repositories {
+    maven { url = 'https://maven.architectury.dev/' }
     maven { url = 'https://repo.faststats.dev/releases' }
     mavenCentral()
     maven { url = 'https://maven.neoforged.net/releases/' }
@@ -33,7 +34,7 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 base {
-    archivesName = "PayBot-Mod-NeoForge-1.21.11"
+    archivesName = "Paybot-Mod-NeoForge-1.21.11"
 }
 
 neoForge {
@@ -50,6 +51,7 @@ configurations {
 }
 
 dependencies {
+    implementation "dev.architectury:architectury-neoforge:19.0.1"
     // Thư viện shaded trực tiếp
     shadowBundle 'org.xerial:sqlite-jdbc:3.45.3.0'
     shadowBundle 'com.mysql:mysql-connector-j:8.4.0'

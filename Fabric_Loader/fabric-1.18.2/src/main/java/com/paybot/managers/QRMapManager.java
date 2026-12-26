@@ -58,7 +58,7 @@ public class QRMapManager {
             if (bankCode.isEmpty()) bankCode = mod.getConfig().getString("bank-code", "").trim();
             if (bankCode.isEmpty()) bankCode = mod.getConfig().getString("bank-name", "").trim();
 
-            String bankAcct = mod.getConfig().getString("sepay-api.bank-account-number", "").trim();
+            String bankAcct = mod.getConfig().getString("sepay.account-number", mod.getConfig().getString("sepay-api.bank-account-number", "")).trim();
             if (bankAcct.isEmpty()) bankAcct = mod.getConfig().getString("sepay.bank-account", "").trim();
             if (bankAcct.isEmpty()) bankAcct = mod.getConfig().getString("bank-acct", "").trim();
             if (bankAcct.isEmpty()) bankAcct = mod.getConfig().getString("bank-account", "").trim();

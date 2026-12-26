@@ -5,9 +5,9 @@ license="MIT"
 [[mods]]
 modId="paybot"
 version="${version}"
-displayName="PayBot"
+displayName="Paybot"
 authors="TheRealShiroz"
-description="PayBot Mod Multi-Loader - Payment and Bank QR code integration for Minecraft."
+description="Paybot Multi-Loader - Payment and Bank QR code integration for Minecraft."
 
 [[dependencies.paybot]]
 modId="neoforge"
@@ -27,4 +27,11 @@ mandatory=true
 # có module neoforge-26x riêng, chưa làm ở Part 44.
 versionRange="[1.21.2]"
 ordering="NONE"
+side="BOTH"
+
+[[dependencies.paybot]]
+modId="architectury"
+type="optional"
+versionRange="[1.0.0,)"
+ordering="AFTER"
 side="BOTH"

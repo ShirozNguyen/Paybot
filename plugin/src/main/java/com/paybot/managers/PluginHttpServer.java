@@ -16,6 +16,8 @@ import java.util.logging.Level;
 
 public class PluginHttpServer extends NanoHTTPD {
 
+    private static final java.util.Set<Long> IN_FLIGHT_SEPAY_TX = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     private final PayBotPlugin plugin;
     private final Gson gson = new Gson();
 
@@ -272,21 +274,20 @@ public class PluginHttpServer extends NanoHTTPD {
         // lý tay. Đối chiếu: bản PluginHttpServer bên mod-loader (fabric-26.1 v.v.) xử lý case
         // này ĐÚNG hơn — log WARNING + trả lỗi thay vì giả vờ thành công. Áp dụng lại đúng
         // pattern đó ở đây.
-        int transferAmount;
-        try { transferAmount = (int) Double.parseDouble(data.get("transferAmount").getAsString()); }
-        catch (Exception e) {
+        long transferAmountLong;
+        try {
+            double parsed = Double.parseDouble(data.get("transferAmount").getAsString());
+            if (Double.isNaN(parsed) || Double.isInfinite(parsed) || parsed > Integer.MAX_VALUE) {
+                throw new IllegalArgumentException("transferAmount out of supported range");
+            }
+            transferAmountLong = (long) parsed;
+        } catch (Exception e) {
             NotificationManager.warn(plugin, "sepay-error",
-                    "[PayBot] SePay IPN: transferAmount không parse được (payload bất thường) — "
-                    + "raw data: " + data + " — lỗi: " + e.getMessage());
-            PayBotDebug.logSwallowed(plugin, "SePay IPN: transferAmount parse thất bại, raw=" + data, e);
-            // [Đã kiểm chứng qua tài liệu chính thức SePay, KHÔNG đoán]: SePay retry dựa vào
-            // HTTP status code NGOÀI khoảng 200-299 (retry_conditions.non_2xx_status_code),
-            // KHÔNG dựa vào nội dung JSON body — trả 200 kèm "success":false vẫn bị SePay coi
-            // là ĐÃ NHẬN THÀNH CÔNG, sẽ KHÔNG retry, y hệt bug cũ. Phải trả status ngoài 2xx
-            // để SePay thực sự gửi lại (theo Fibonacci backoff, tối đa 8 lần trong ~33 phút —
-            // đủ thời gian cho lỗi tạm thời tự khỏi hoặc admin phát hiện qua log WARNING trên).
+                    "[Paybot] SePay IPN: invalid transferAmount: " + e.getMessage());
+            PayBotDebug.logSwallowed(plugin, "SePay IPN: transferAmount parse failed", e);
             return jsonResponse(Response.Status.INTERNAL_ERROR, "{\"success\":false,\"error\":\"invalid transferAmount\"}");
         }
+        int transferAmount = (int) transferAmountLong;
         if (transferAmount <= 0) return jsonResponse(Response.Status.OK, "{\"success\":true}");
 
         String content = (data.has("content") ? data.get("content").getAsString() : "").toUpperCase();
@@ -335,17 +336,25 @@ public class PluginHttpServer extends NanoHTTPD {
             } catch (Exception ignored) {}
         }
 
-        if (transactionId > 0 && plugin.getDatabaseManager().hasSePayTransaction(transactionId)) {
-            NotificationManager.warn(plugin, "sepay-warning",
-                    "[PayBot] SePay IPN duplicate transaction id=" + transactionId + ", skipping (Idempotency).");
-            return jsonResponse(Response.Status.OK, "{\"success\":true,\"message\":\"already_processed\"}");
+        if (transactionId > 0) {
+            if (!IN_FLIGHT_SEPAY_TX.add(transactionId) || plugin.getDatabaseManager().hasSePayTransaction(transactionId)) {
+                NotificationManager.warn(plugin, "sepay-warning",
+                        "[Paybot] SePay IPN duplicate transaction id=" + transactionId + ", skipping.");
+                return jsonResponse(Response.Status.OK, "{\"success\":true,\"message\":\"already_processed\"}");
+            }
         }
 
         final String fContent = content, fCode = code;
         final int    fAmount  = transferAmount;
         final long   fTxId    = transactionId;
         SchedulerUtils.runSync(plugin, () -> {
-            processSePayWebhook(fContent, fCode, fAmount, fTxId);
+            try {
+                processSePayWebhook(fContent, fCode, fAmount, fTxId);
+            } finally {
+                if (fTxId > 0) {
+                    IN_FLIGHT_SEPAY_TX.remove(fTxId);
+                }
+            }
         });
         return jsonResponse(Response.Status.OK, "{\"success\":true}");
     }
@@ -388,7 +397,10 @@ public class PluginHttpServer extends NanoHTTPD {
 
         plugin.getLogger().info("[PayBot] SePay IPN PAID: invoice=" + matched.invoiceId + " player=" + matched.playerName);
 
-        // v5.0.2 FIX: Auto-dispatch reward ngay — không cần admin /topuplist để duyệt.
+        if (!lom.claimBankOrderForReward(matched.invoiceId)) {
+            plugin.getLogger().info("[Paybot] SePay IPN: order #" + matched.invoiceId + " already claimed/processed.");
+            return false;
+        }
         java.util.List<String> rewardCmds = RewardDispatcher.resolveRewardCmds(plugin, matched.amount, "bank");
         if (!rewardCmds.isEmpty()) {
             String rewardAmt = RewardDispatcher.computeRewardAmt(plugin, matched.amount, "bank");
@@ -524,8 +536,14 @@ public class PluginHttpServer extends NanoHTTPD {
         return newFixedLengthResponse(status, "application/json", body);
     }
 
-    // ─── /api/card-ipn (Kênh 1 Webhook Callback) ──────────────────────────────
+    // Card callback endpoint removed: Paybot polls card status directly via outbound API calls.
     private Response handleCardIpn(IHTTPSession session, Method method) {
+        return jsonResponse(Response.Status.GONE,
+                "{\"status\":0,\"message\":\"Card callback endpoint is deprecated; Paybot polls card gateways directly.\"}");
+    }
+
+    @SuppressWarnings("unused")
+    private Response handleCardIpnLegacyUnused(IHTTPSession session, Method method) {
         try {
             java.util.Map<String, String> parms = session.getParms();
             JsonObject jsonBody = null;
@@ -556,25 +574,24 @@ public class PluginHttpServer extends NanoHTTPD {
                 return jsonResponse(Response.Status.BAD_REQUEST, "{\"status\":0,\"message\":\"missing request_id\"}");
             }
 
-            String partnerKey = plugin.getConfig().getString("card-api.partner-key", "").trim();
+            String partnerKey = plugin.getConfig().getString("card.partner-key",
+                    plugin.getConfig().getString("card-api.partner-key", "")).trim();
             if (partnerKey.isEmpty()) {
-                String site = plugin.getConfig().getString("card-api.site", "").trim();
+                String site = plugin.getConfig().getString("card.partner-url",
+                        plugin.getConfig().getString("card-api.site", "")).trim();
                 String[] creds = DirectCardSubmitHandler.resolveCredentials(plugin, site);
                 if (creds != null && creds.length > 1) {
                     partnerKey = creds[1];
                 }
             }
 
-            if (!callbackSign.isEmpty() && !partnerKey.isEmpty()) {
-                LocalOrderManager.CardOrder order = plugin.getLocalOrderManager().getCardOrder(requestId);
-                String verifyCode = !code.isEmpty() ? code : (order != null ? order.cardCode : "");
-                String verifySerial = !serial.isEmpty() ? serial : (order != null ? order.cardSerial : "");
-
-                String signRaw = partnerKey + verifyCode + verifySerial;
-                if (!Md5Signer.verify(callbackSign, signRaw)) {
-                    NotificationManager.warn(plugin, "card-ipn", "[PayBot] Card IPN sai chữ ký callback_sign cho đơn #" + requestId);
-                    return jsonResponse(Response.Status.BAD_REQUEST, "{\"status\":0,\"message\":\"invalid callback signature\"}");
-                }
+            // Fail-closed: require configured partnerKey and valid callback signature on every IPN
+            LocalOrderManager.CardOrder order = plugin.getLocalOrderManager().getCardOrder(requestId);
+            String verifyCode = !code.isEmpty() ? code : (order != null ? order.cardCode : "");
+            String verifySerial = !serial.isEmpty() ? serial : (order != null ? order.cardSerial : "");
+            if (!com.paybot.core.payment.CardSignatureValidator.verifyFailClosed(partnerKey, verifyCode, verifySerial, callbackSign)) {
+                NotificationManager.warn(plugin, "card-ipn", "[Paybot] Card IPN rejected: missing or invalid callback signature for order #" + requestId);
+                return jsonResponse(Response.Status.UNAUTHORIZED, "{\"status\":0,\"message\":\"unauthorized callback signature\"}");
             }
 
             int realAmount = 0;

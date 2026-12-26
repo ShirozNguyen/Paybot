@@ -170,13 +170,15 @@ public class TopupListGui {
 
     private static void approveBank(PayBotMod mod, LocalOrderManager.BankOrder b,
                                     ServerPlayer admin, int page, String mode, String filter) {
-        mod.getLocalOrderManager().updateBankStatus(b.invoiceId, LocalOrderManager.BANK_APPROVED);
-
-        // Tìm lệnh thưởng qua fallback chain
         String cmd  = mod.getConfig().getString("denom-rewards-bank." + b.amount + ".cmd", "").trim();
         String rawAmt = mod.getConfig().getString("denom-rewards-bank." + b.amount + ".amt", "").trim();
         if (cmd.isEmpty()) cmd = mod.getConfig().getString("reward-command-bank", "").trim();
         if (cmd.isEmpty()) cmd = mod.getConfig().getString("reward-command", "").trim();
+        if (cmd.isEmpty()) {
+            admin.sendSystemMessage(Component.literal("§c[Paybot] §fChưa cấu hình lệnh thưởng cho mệnh giá này! Không thể duyệt."));
+            return;
+        }
+        mod.getLocalOrderManager().updateBankStatus(b.invoiceId, LocalOrderManager.BANK_APPROVED);
 
         int mode2 = Math.max(1, mod.getConfig().getInt("Rewards_Bank_Mode", 1));
         int rewardAmt = 0;

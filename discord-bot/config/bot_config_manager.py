@@ -1,7 +1,5 @@
 """
-BotConfigManager — Quản lý cấu hình tập trung cho PayBot Discord Companion.
-Tuân thủ Rule 17 (mỗi function/chức năng là 1 class riêng biệt).
-Tuân thủ nguyên tắc bảo mật: KHÔNG lưu trữ token, IP hay secret key cá nhân trong code.
+BotConfigManager — Centralized configuration loader and writer for Paybot Discord Companion.
 """
 
 import os
@@ -13,11 +11,10 @@ log = logging.getLogger(__name__)
 
 
 class BotConfigManager:
-    """Class độc lập phụ trách nạp, thẩm định và lưu trữ cấu hình Bot Discord."""
+    """Dedicated configuration manager for Paybot Discord Companion."""
 
     DEFAULT_CONFIG_PATH = "config.json"
 
-    # Link giới thiệu đối tác SePay chính thức của tác giả (Công khai)
     DEFAULT_SEPAY_REFERRAL_URL = "https://my.sepay.vn/register?gcid=vrewlwez"
     DEFAULT_SEPAY_HOME_URL = "https://sepay.vn?gcid=vrewlwez"
 
@@ -27,7 +24,7 @@ class BotConfigManager:
         self.load()
 
     def get_default_config(self) -> Dict[str, Any]:
-        """Tạo khung cấu hình mặc định sạch (Zero Sensitive Data)."""
+        """Return a clean default configuration dictionary with zero embedded secrets."""
         return {
             "discord": {
                 "bot_token": os.getenv("DISCORD_TOKEN", ""),
@@ -51,6 +48,25 @@ class BotConfigManager:
                 "provider": "thesieure",
                 "partner_id": "",
                 "partner_key": ""
+            },
+            "security": {
+                "anti_raid_enabled": True,
+                "anti_nuke_enabled": True,
+                "anti_spam_enabled": True,
+                "log_channel_id": "",
+                "whitelist_ids": [],
+                "raid_join_window_seconds": 12,
+                "raid_join_threshold": 5,
+                "raid_min_account_age_days": 3,
+                "nuke_window_seconds": 30,
+                "nuke_channel_delete_limit": 2,
+                "nuke_channel_create_limit": 3,
+                "nuke_role_delete_limit": 2,
+                "nuke_ban_limit": 3,
+                "nuke_webhook_limit": 2,
+                "spam_window_seconds": 5,
+                "spam_max_messages": 6,
+                "max_mentions_per_message": 5
             },
             "database": {
                 "path": "naptien.db"

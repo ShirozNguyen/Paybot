@@ -5,8 +5,8 @@
     "id": "paybot",
     "version": "${version}",
     "metadata": {
-      "name": "PayBot",
-      "description": "PayBot Mod Multi-Loader - Payment and Bank QR code integration for Minecraft.",
+      "name": "Paybot",
+      "description": "Paybot Multi-Loader - Payment and Bank QR code integration for Minecraft.",
       "authors": {
         "TheRealShiroz": ""
       },

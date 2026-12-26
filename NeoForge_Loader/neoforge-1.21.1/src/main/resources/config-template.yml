@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# PayBot Plugin Configuration  v5.0.0
+# Paybot Plugin Configuration  v5.0.0
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ── Debug Mode ─────────────────────────────────────────────────────────────
@@ -141,6 +141,8 @@ sepay:
   configured: false
 
 # ── Card API (Legacy Config) ───────────────────────────────────────────────────
+# LƯU Ý CALLBACK URL: Paybot tự gọi web gạch thẻ, KHÔNG cần Callback URL.
+# Nếu web bắt buộc điền mới cho lưu, điền mẫu: https://modrinth.com/plugin/paybot/callback
 card-api:
   site: ''
   partner-id: ''

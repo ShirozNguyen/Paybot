@@ -3,20 +3,21 @@ package com.paybot.gui.setup;
 import com.paybot.PayBotPlugin;
 import com.paybot.compat.SafeItemFallbackResolver;
 import org.bukkit.Bukkit;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
+import java.io.File;
 import java.util.Arrays;
 import java.util.List;
 
 /**
- * SetupDatabaseSystemGui — v7.0.0 Part 172
- * Cấu hình CSDL SQLite / MySQL & Port HTTP, khớp chuẩn 100% bản mô phỏng paybot_setup_gui.html.
- * Chế độ Staging Buffer: Nút Xác Nhận (Slot 47) & Nút Undo (Slot 51).
- * Tuân thủ Quy tắc 17: Tách biệt hoàn toàn thành 1 class đơn nhiệm độc lập.
+ * 54-slot database configuration menu supporting unified reads across mysql.yml and config.yml.
+ *
+ * @version 2.0.0
  */
 public class SetupDatabaseSystemGui implements InventoryHolder {
 
@@ -37,25 +38,25 @@ public class SetupDatabaseSystemGui implements InventoryHolder {
             inventory.setItem(i, border);
         }
 
-        String dbType = plugin.getConfig().getString("database-type", "SQLite");
-        String host = plugin.getConfig().getString("mysql.host", "localhost");
-        int port = plugin.getConfig().getInt("mysql.port", 3306);
-        String db = plugin.getConfig().getString("mysql.database", "paybot");
-        String user = plugin.getConfig().getString("mysql.user", "root");
+        File mysqlFile = new File(plugin.getDataFolder(), "mysql.yml");
+        YamlConfiguration mysqlCfg = mysqlFile.exists() ? YamlConfiguration.loadConfiguration(mysqlFile) : null;
 
-        // Slot 11: Loại CSDL
+        String dbType = plugin.getConfig().getString("database-type", "SQLite");
+        String host = readMysqlStr(mysqlCfg, "host", "mysql.host", "localhost");
+        int port = readMysqlInt(mysqlCfg, "port", "mysql.port", 3306);
+        String db = readMysqlStr(mysqlCfg, "database", "mysql.database", "paybot");
+        String user = readMysqlStr(mysqlCfg, "username", "mysql.username",
+                readMysqlStr(mysqlCfg, "user", "mysql.user", "root"));
+
         inventory.setItem(11, createGuiItem("redstone_block", "emerald_block", "iron_block",
                 "§6§lCơ Sở Dữ Liệu: §e" + dbType,
                 Arrays.asList(
-                        "§7Chuyển đổi giữa SQLite (Local File) và MySQL (Remote Server).",
-                        "§c⚠ NẾU LỖI CSDL: Tự tắt Mod/Plugin & tắt Server an toàn.",
-                        "§c⚠ TUYỆT ĐỐI KHÔNG FALLBACK tự ý.",
+                        "§7Chuyển đổi giữa SQLite (tự tạo cục bộ) và MySQL (đồng bộ nhiều server).",
                         "§7Hiện tại: §a" + dbType,
                         "",
-                        "§e▶ [Click] để chuyển đổi giữa SQLite / MySQL"
+                        "§e▶ [Click] để chuyển đổi SQLite / MySQL"
                 )));
 
-        // Slot 13: Host MySQL
         inventory.setItem(13, createGuiItem("paper", "paper", "book",
                 "§b§lMySQL Host / Địa Chỉ IP",
                 Arrays.asList(
@@ -65,7 +66,6 @@ public class SetupDatabaseSystemGui implements InventoryHolder {
                         "§e▶ [Click] để sửa MySQL Host"
                 )));
 
-        // Slot 15: Port MySQL
         inventory.setItem(15, createGuiItem("iron_ingot", "gold_ingot", "iron_ingot",
                 "§e§lMySQL Port",
                 Arrays.asList(
@@ -75,7 +75,6 @@ public class SetupDatabaseSystemGui implements InventoryHolder {
                         "§e▶ [Click] để sửa MySQL Port"
                 )));
 
-        // Slot 29: Database Name
         inventory.setItem(29, createGuiItem("chest", "chest", "hopper",
                 "§a§lMySQL Database Name",
                 Arrays.asList(
@@ -85,7 +84,6 @@ public class SetupDatabaseSystemGui implements InventoryHolder {
                         "§e▶ [Click] để sửa Tên Database"
                 )));
 
-        // Slot 31: Username
         inventory.setItem(31, createGuiItem("player_head", "skull_item", "book",
                 "§d§lMySQL Username",
                 Arrays.asList(
@@ -95,7 +93,6 @@ public class SetupDatabaseSystemGui implements InventoryHolder {
                         "§e▶ [Click] để sửa Username"
                 )));
 
-        // Slot 33: Password
         inventory.setItem(33, createGuiItem("tripwire_hook", "lever", "iron_ingot",
                 "§c§lMySQL Password",
                 Arrays.asList(
@@ -105,42 +102,59 @@ public class SetupDatabaseSystemGui implements InventoryHolder {
                         "§e▶ [Click] để nhập Password mới"
                 )));
 
-        // Slot 35: Test Kết Nối CSDL
         inventory.setItem(35, createGuiItem("nether_star", "diamond", "gold_ingot",
                 "§a§lKiểm Tra Kết Nối CSDL",
                 Arrays.asList(
-                        "§7Thử kết nối tới MySQL / SQLite ngay lập tức.",
-                        "§7Kết quả test CHỈ gửi riêng tới bạn trong chat.",
+                        "§7Kiểm tra trực tiếp kết nối tới CSDL hiện tại.",
+                        "§7Kết quả test chỉ gửi riêng tới bạn trong chat.",
                         "",
-                        "§e▶ [Click] để gửi request kiểm tra ngay"
+                        "§e▶ [Click] để kiểm tra kết nối ngay"
                 )));
 
-        // ── HÀNG 6: STAGING BUFFER XÁC NHẬN, QUAY LẠI, UNDO (Slots 47, 49, 51) ───────
-        // Slot 47: Xác Nhận Cấu Hình CSDL
         inventory.setItem(47, createGuiItem("emerald_block", "emerald", "gold_block",
-                "§a§l[Xác Nhận Lưu & Áp Dụng CSDL]",
+                "§a§l[Lưu & Áp Dụng Cấu Hình CSDL]",
                 Arrays.asList(
-                        "§7Bấm để lưu toàn bộ thông số CSDL đang nhập vào hệ thống.",
-                        "§e• Bắt buộc bấm xác nhận mới có hiệu lực!",
+                        "§7Đồng bộ toàn bộ thông số CSDL giữa config.yml và mysql.yml",
+                        "§7và nạp lại cấu hình ngay lập tức.",
                         "",
                         "§e▶ [Click] để Lưu & Áp Dụng"
                 )));
 
-        // Slot 49: Quay Lại (Không Lưu)
         inventory.setItem(49, createGuiItem("arrow", "arrow", "bedrock",
-                "§c§l◀ Quay Lại (Hủy Bỏ)",
-                Arrays.asList("§7Trở về Master Setup Hub mà không lưu các thay đổi CSDL.")
+                "§c§l◀ Quay Lại Menu Chính",
+                Arrays.asList("§7Trở về Master Setup Hub.")
         ));
 
-        // Slot 51: Hoàn Tác (Undo CSDL)
         inventory.setItem(51, createGuiItem("barrier", "redstone_block", "bedrock",
-                "§e§l[Hoàn Tác CSDL Về Ban Đầu]",
+                "§e§l[Tải Lại Cấu Hình Từ Đĩa]",
                 Arrays.asList(
-                        "§7Hủy toàn bộ thông số đang sửa dở trong buffer,",
-                        "§7khôi phục lại cấu hình đang lưu ban đầu trên đĩa.",
+                        "§7Đọc lại cấu hình CSDL gốc từ ổ đĩa.",
                         "",
-                        "§e▶ [Click] để Hoàn Tác"
+                        "§e▶ [Click] để tải lại"
                 )));
+    }
+
+    private String readMysqlStr(YamlConfiguration mysqlCfg, String topKey, String nestedKey, String def) {
+        if (mysqlCfg != null) {
+            if (mysqlCfg.contains(topKey)) {
+                String v = mysqlCfg.getString(topKey, "");
+                if (!v.isEmpty()) return v;
+            }
+            if (mysqlCfg.contains(nestedKey)) {
+                String v = mysqlCfg.getString(nestedKey, "");
+                if (!v.isEmpty()) return v;
+            }
+        }
+        String fromCfg = plugin.getConfig().getString(nestedKey, "");
+        return !fromCfg.isEmpty() ? fromCfg : def;
+    }
+
+    private int readMysqlInt(YamlConfiguration mysqlCfg, String topKey, String nestedKey, int def) {
+        if (mysqlCfg != null) {
+            if (mysqlCfg.contains(topKey)) return mysqlCfg.getInt(topKey, def);
+            if (mysqlCfg.contains(nestedKey)) return mysqlCfg.getInt(nestedKey, def);
+        }
+        return plugin.getConfig().getInt(nestedKey, def);
     }
 
     private ItemStack createBorder() {
@@ -161,7 +175,9 @@ public class SetupDatabaseSystemGui implements InventoryHolder {
     }
 
     public void open(Player player) {
-        if (player != null) player.openInventory(this.inventory);
+        if (player != null) {
+            player.openInventory(this.inventory);
+        }
     }
 
     @Override

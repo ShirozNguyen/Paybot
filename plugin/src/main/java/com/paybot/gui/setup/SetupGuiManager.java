@@ -1,11 +1,14 @@
 package com.paybot.gui.setup;
 
 import com.paybot.PayBotPlugin;
+import com.paybot.utils.SchedulerUtils;
 import org.bukkit.entity.Player;
 
 /**
- * SetupGuiManager — v7.0.0 (Part 161)
- * TUÂN THỦ RULE 17: Quản lý điều phối phiên làm việc GUI Setup của Admin.
+ * Coordinates opening admin setup menus on the player's owning scheduler thread
+ * (Paper main thread or Folia entity scheduler).
+ *
+ * @version 2.0.0
  */
 public class SetupGuiManager {
 
@@ -16,8 +19,13 @@ public class SetupGuiManager {
     }
 
     public void openMenu(Player player, SetupMenuType type) {
-        if (player == null || type == null) return;
+        if (player == null || type == null) {
+            return;
+        }
+        SchedulerUtils.runForPlayer(plugin, player, () -> openMenuDirect(player, type));
+    }
 
+    private void openMenuDirect(Player player, SetupMenuType type) {
         switch (type) {
             case MAIN_HUB:
                 new SetupMainHubGui(plugin).open(player);
@@ -32,7 +40,7 @@ public class SetupGuiManager {
                 new SetupRewardCommandGui(plugin).open(player);
                 break;
             case MILESTONE_LIST:
-                new SetupMilestoneListGui(plugin, false, 1).open(player);
+                new SetupMilestoneListGui(plugin, false, 0).open(player);
                 break;
             case MILESTONE_RESET:
                 new SetupMilestoneResetGui(plugin, false).open(player);
@@ -44,7 +52,7 @@ public class SetupGuiManager {
                 new SetupPlayerGuiCustomizer(plugin).open(player);
                 break;
             case TRANSACTION_MANAGER:
-                new SetupTransactionManagerGui(plugin, "ALL", 1).open(player);
+                new SetupTransactionManagerGui(plugin, "ALL", 0).open(player);
                 break;
             case SIMULATION_TEST:
                 new SetupSimulationTestGui(plugin).open(player);

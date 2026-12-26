@@ -75,13 +75,13 @@ public class DirectCardSubmitHandler {
      */
     public static JsonObject submitDirectly(PayBotPlugin plugin, String siteUrl, String partnerId, String partnerKey,
                                            String telco, int amount, String cardCode, String cardSerial, String requestId) {
-        String normalizedUrl = siteUrl != null ? siteUrl.trim() : "";
-        if (!normalizedUrl.startsWith("http://") && !normalizedUrl.startsWith("https://")) {
-            normalizedUrl = SUPPORTED_SITES.getOrDefault(normalizedUrl.toLowerCase(),
-                    "https://" + normalizedUrl + (normalizedUrl.contains("/") ? "" : "/chargingws/v2"));
+        String normalizedUrl = com.paybot.core.payment.CustomCardEndpointResolver.resolveSafeEndpoint(siteUrl);
+        if (normalizedUrl == null) {
+            plugin.getLogger().warning("[DirectCardSubmit] Blocked or invalid third-party card URL: " + siteUrl);
+            return null;
         }
         String sign = md5(partnerKey + cardCode + cardSerial);
-        String ua = "PayBot-DirectSubmit/" + plugin.getDescription().getVersion();
+        String ua = "Paybot-DirectSubmit/" + plugin.getDescription().getVersion();
 
         // 1. Thử 5 lần POST riêng biệt, có backoff
         String lastFailReason = "";

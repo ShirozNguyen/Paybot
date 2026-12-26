@@ -1,22 +1,46 @@
-name: Build PayBot
+# ==============================================================================
+# Paybot v8.0.0 — Hyper-Turbo Manual Cloud Build Pipeline (20 Parallel Runners)
+# Trigger: workflow_dispatch ONLY (zero automatic builds on push/PR)
+# ==============================================================================
+
+name: Build Paybot (Manual Hyper-Turbo)
 
 on:
-  push:
-    branches:
-      - main
-      - master
-
-  pull_request:
-
   workflow_dispatch:
+    inputs:
+      target_scope:
+        description: "Build scope: all | plugin | fabric | forge | neoforge"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - plugin
+          - fabric
+          - forge
+          - neoforge
+      max_runners:
+        description: "Max parallel Ubuntu runners for Mod chunks (1-20)"
+        required: false
+        default: "20"
+      run_validator:
+        description: "Run JAR bytecode & manifest validator in final stage"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 jobs:
-  build-plugin:
-    name: "Plugin: Paper / Folia / Purpur"
+  prepare_core_and_plugin:
+    name: "1. Core Tests + Paper/Folia Plugin + Dynamic Matrix"
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      has_mods: ${{ steps.matrix.outputs.has_mods }}
+      matrix_json: ${{ steps.matrix.outputs.matrix_json }}
+      expected_jars: ${{ steps.matrix.outputs.expected_jars }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v5
@@ -33,24 +57,134 @@ jobs:
           gradle-version: '8.8'
           validate-wrappers: false
 
-      - name: Build Plugin
+      - name: Cache Gradle caches for core & plugin
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: paybot-core-plugin-${{ runner.os }}-${{ hashFiles('gradle.properties', 'build.gradle', 'plugin/build.gradle', 'paybot-core/build.gradle') }}
+          restore-keys: |
+            paybot-core-plugin-${{ runner.os }}-
+
+      - name: Test paybot-core & Build Paybot Plugin (Paper / Purpur / Folia)
         shell: bash
         run: |
           set -o pipefail
           mkdir -p build-diagnostics Done/Plugins
-          echo "=== Building PayBot Plugin (Paper / Purpur / Folia) ==="
-          export PAYBOT_ACTIVE_PROJECTS="plugin"
-          gradle :plugin:build --console=plain --build-cache --stacktrace 2>&1 | tee "build-diagnostics/plugin.log"
+          export PAYBOT_ACTIVE_PROJECTS="paybot-core,plugin"
+          gradle :paybot-core:test :plugin:build --console=plain --build-cache --stacktrace 2>&1 | tee "build-diagnostics/plugin.log"
           find plugin/build/libs -type f -name "*.jar" ! -name "*-dev.jar" ! -name "*-shadow.jar" ! -name "*-sources.jar" | while read -r f; do
-            cp "$f" Done/Plugins/ 2>/dev/null || true
+            cp "$f" Done/Plugins/
           done
+          ls -lh Done/Plugins/
 
-      - name: Upload Plugin Done
-        if: always()
+      - name: Compute Balanced Dynamic Matrix (up to ${{ inputs.max_runners }} Runners)
+        id: matrix
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, math, os
+
+          scope = "${{ inputs.target_scope }}".strip().lower()
+          max_runners = max(1, min(20, int("${{ inputs.max_runners }}" or "20")))
+
+          root_fabric = [
+              f":Fabric_Loader:fabric-{v}:build" for v in [
+                  "1.16.5","1.17.1","1.18","1.18.1","1.18.2",
+                  "1.19","1.19.1","1.19.2","1.19.3","1.19.4",
+                  "1.20","1.20.1","1.20.2","1.20.3","1.20.4","1.20.5","1.20.6",
+                  "1.21","1.21.1"
+              ]
+          ]
+          indep_fabric = [
+              f"Fabric_Loader/fabric-{v}" for v in [
+                  "1.21.2","1.21.3","1.21.4","1.21.5","1.21.6","1.21.7","1.21.8","1.21.9",
+                  "1.21.10","1.21.11","26.1","26.2"
+              ]
+          ]
+          root_forge = [
+              f":Forge_Loader:forge-{v}:build" for v in [
+                  "1.16.2","1.16.3","1.16.4","1.16.5","1.17.1",
+                  "1.18","1.18.1","1.18.2",
+                  "1.19","1.19.1","1.19.2","1.19.3","1.19.4",
+                  "1.20","1.20.1","1.20.2"
+              ]
+          ]
+          indep_forge = ["Forge_Loader/forge-26.1", "Forge_Loader/forge-26.2"]
+          root_neoforge = [
+              f":NeoForge_Loader:neoforge-{v}:build" for v in [
+                  "1.20.2","1.20.3","1.20.4","1.20.5","1.20.6","1.21","1.21.1"
+              ]
+          ]
+          indep_neoforge = [
+              f"NeoForge_Loader/neoforge-{v}" for v in [
+                  "1.21.2","1.21.3","1.21.4","1.21.5","1.21.6","1.21.7","1.21.8","1.21.9",
+                  "1.21.10","1.21.11","26.1","26.2"
+              ]
+          ]
+
+          selected_root = []
+          selected_indep = []
+          if scope in ("all", "fabric"):
+              selected_root += root_fabric
+              selected_indep += indep_fabric
+          if scope in ("all", "forge"):
+              selected_root += root_forge
+              selected_indep += indep_forge
+          if scope in ("all", "neoforge"):
+              selected_root += root_neoforge
+              selected_indep += indep_neoforge
+
+          total_mods = len(selected_root) + len(selected_indep)
+          expected_jars = (1 if scope in ("all", "plugin") else 0) + total_mods
+
+          chunks = []
+          if total_mods > 0:
+              # Separate root batches and independent batches into balanced runner chunks
+              indep_runners = max(1, round(max_runners * len(selected_indep) / total_mods)) if selected_indep else 0
+              root_runners = max(1, max_runners - indep_runners) if selected_root else 0
+              if indep_runners + root_runners > max_runners and root_runners > 1:
+                  root_runners -= 1
+
+              idx = 1
+              if selected_root:
+                  step = math.ceil(len(selected_root) / root_runners)
+                  for i in range(0, len(selected_root), step):
+                      part = selected_root[i:i+step]
+                      chunks.append({
+                          "chunk_id": f"root-{idx:02d}",
+                          "name": f"Root Batch {idx:02d} ({len(part)} mods)",
+                          "kind": "root",
+                          "targets": " ".join(part),
+                      })
+                      idx += 1
+
+              if selected_indep:
+                  step = math.ceil(len(selected_indep) / indep_runners)
+                  for i in range(0, len(selected_indep), step):
+                      part = selected_indep[i:i+step]
+                      chunks.append({
+                          "chunk_id": f"indep-{idx:02d}",
+                          "name": f"Modern Batch {idx:02d} ({len(part)} mods)",
+                          "kind": "indep",
+                          "targets": " ".join(part),
+                      })
+                      idx += 1
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"has_mods={'true' if chunks else 'false'}\n")
+              f.write(f"matrix_json={json.dumps({'include': chunks})}\n")
+              f.write(f"expected_jars={expected_jars}\n")
+          print(f"Scope={scope} -> {len(chunks)} parallel chunks, expected total JARs={expected_jars}")
+          PY
+
+      - name: Upload Plugin JAR (compression-level 0 fast handoff)
         uses: actions/upload-artifact@v4
         with:
           name: done-plugin
           path: Done/
+          compression-level: 0
           retention-days: 1
           if-no-files-found: ignore
 
@@ -60,70 +194,20 @@ jobs:
         with:
           name: diag-plugin
           path: build-diagnostics/
+          compression-level: 0
           retention-days: 1
           if-no-files-found: ignore
 
-  build-elastic-cluster:
-    name: ${{ matrix.name }}
+  build_mod_chunks:
+    name: "2. ${{ matrix.name }}"
+    needs: [prepare_core_and_plugin]
+    if: ${{ needs.prepare_core_and_plugin.outputs.has_mods == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - name: "Node 1: [Fast: 26.x Fabric] -> [Main: Fabric 1.16.5-1.18.2]"
-            node_id: "node-1-fabric-116-118"
-            indep_mods: "Fabric_Loader/fabric-26.1 Fabric_Loader/fabric-26.2"
-            root_batch_1: ":Fabric_Loader:fabric-1.16.5:build :Fabric_Loader:fabric-1.17.1:build"
-            root_batch_2: ":Fabric_Loader:fabric-1.18:build :Fabric_Loader:fabric-1.18.1:build :Fabric_Loader:fabric-1.18.2:build"
-
-          - name: "Node 2: [Fast: Fabric 1.21.10-11] -> [Main: Fabric 1.19-1.19.4]"
-            node_id: "node-2-fabric-119"
-            indep_mods: "Fabric_Loader/fabric-1.21.10 Fabric_Loader/fabric-1.21.11"
-            root_batch_1: ":Fabric_Loader:fabric-1.19:build :Fabric_Loader:fabric-1.19.1:build :Fabric_Loader:fabric-1.19.2:build"
-            root_batch_2: ":Fabric_Loader:fabric-1.19.3:build :Fabric_Loader:fabric-1.19.4:build"
-
-          - name: "Node 3: [Fast: Fabric 1.21.2-5] -> [Main: Fabric 1.20-1.20.4]"
-            node_id: "node-3-fabric-120"
-            indep_mods: "Fabric_Loader/fabric-1.21.2 Fabric_Loader/fabric-1.21.3 Fabric_Loader/fabric-1.21.4 Fabric_Loader/fabric-1.21.5"
-            root_batch_1: ":Fabric_Loader:fabric-1.20:build :Fabric_Loader:fabric-1.20.1:build :Fabric_Loader:fabric-1.20.2:build"
-            root_batch_2: ":Fabric_Loader:fabric-1.20.3:build :Fabric_Loader:fabric-1.20.4:build"
-
-          - name: "Node 4: [Fast: Fabric 1.21.6-7] -> [Main: Fabric 1.20.5-1.20.6]"
-            node_id: "node-4-fabric-1205-1206"
-            indep_mods: "Fabric_Loader/fabric-1.21.6 Fabric_Loader/fabric-1.21.7"
-            root_batch_1: ":Fabric_Loader:fabric-1.20.5:build"
-            root_batch_2: ":Fabric_Loader:fabric-1.20.6:build"
-
-          - name: "Node 9: [Fast: Fabric 1.21.8-9] -> [Main: Fabric 1.21-1.21.1]"
-            node_id: "node-9-fabric-121-1211"
-            indep_mods: "Fabric_Loader/fabric-1.21.8 Fabric_Loader/fabric-1.21.9"
-            root_batch_1: ":Fabric_Loader:fabric-1.21:build"
-            root_batch_2: ":Fabric_Loader:fabric-1.21.1:build"
-
-          - name: "Node 5: [Fast: NeoForge 1.21.10-26.2] -> [Main: Forge 1.16.2-1.18.2]"
-            node_id: "node-5-forge-116-118"
-            indep_mods: "NeoForge_Loader/neoforge-1.21.10 NeoForge_Loader/neoforge-1.21.11 NeoForge_Loader/neoforge-26.1 NeoForge_Loader/neoforge-26.2"
-            root_batch_1: ":Forge_Loader:forge-1.16.2:build :Forge_Loader:forge-1.16.3:build :Forge_Loader:forge-1.16.4:build :Forge_Loader:forge-1.16.5:build"
-            root_batch_2: ":Forge_Loader:forge-1.17.1:build :Forge_Loader:forge-1.18:build :Forge_Loader:forge-1.18.1:build :Forge_Loader:forge-1.18.2:build"
-
-          - name: "Node 6: [Fast: Forge 26.x] -> [Main: Forge 1.19-1.20.2]"
-            node_id: "node-6-forge-119-120"
-            indep_mods: "Forge_Loader/forge-26.1 Forge_Loader/forge-26.2"
-            root_batch_1: ":Forge_Loader:forge-1.19:build :Forge_Loader:forge-1.19.1:build :Forge_Loader:forge-1.19.2:build :Forge_Loader:forge-1.19.3:build"
-            root_batch_2: ":Forge_Loader:forge-1.19.4:build :Forge_Loader:forge-1.20:build :Forge_Loader:forge-1.20.1:build :Forge_Loader:forge-1.20.2:build"
-
-          - name: "Node 7: [Fast: NeoForge 1.21.2-5] -> [Main: NeoForge 1.20.2-1.20.5]"
-            node_id: "node-7-neoforge-1202-1205"
-            indep_mods: "NeoForge_Loader/neoforge-1.21.2 NeoForge_Loader/neoforge-1.21.3 NeoForge_Loader/neoforge-1.21.4 NeoForge_Loader/neoforge-1.21.5"
-            root_batch_1: ":NeoForge_Loader:neoforge-1.20.2:build :NeoForge_Loader:neoforge-1.20.3:build"
-            root_batch_2: ":NeoForge_Loader:neoforge-1.20.4:build :NeoForge_Loader:neoforge-1.20.5:build"
-
-          - name: "Node 8: [Fast: NeoForge 1.21.6-9] -> [Main: NeoForge 1.20.6-1.21.1]"
-            node_id: "node-8-neoforge-1206-1211"
-            indep_mods: "NeoForge_Loader/neoforge-1.21.6 NeoForge_Loader/neoforge-1.21.7 NeoForge_Loader/neoforge-1.21.8 NeoForge_Loader/neoforge-1.21.9"
-            root_batch_1: ":NeoForge_Loader:neoforge-1.20.6:build :NeoForge_Loader:neoforge-1.21:build"
-            root_batch_2: ":NeoForge_Loader:neoforge-1.21.1:build"
-
+      max-parallel: 20
+      matrix: ${{ fromJSON(needs.prepare_core_and_plugin.outputs.matrix_json) }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v5
@@ -142,170 +226,123 @@ jobs:
           gradle-version: '8.8'
           validate-wrappers: false
 
-      - name: Additive Cascade Build & Self-Healing Compensation Engine
+      - name: Restore Chunk Gradle & Loom Cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/fabric-loom
+            ~/.gradle/wrapper
+          key: paybot-mod-${{ matrix.chunk_id }}-${{ runner.os }}-${{ hashFiles('gradle.properties', 'build.gradle') }}
+          restore-keys: |
+            paybot-mod-${{ matrix.chunk_id }}-${{ runner.os }}-
+            paybot-mod-
+
+      - name: Execute Hyper-Turbo Chunk Build
         shell: bash
         run: |
           set -o pipefail
           ROOT_DIR="$PWD"
-          mkdir -p build-diagnostics Done/Fabric_Quilt Done/Forge Done/NeoForge Done/Plugins
-          TOTAL_CORES=$(nproc || echo 4)
-          MOD_ARRAY=(${{ matrix.indep_mods }})
-          TOTAL_MODS=${#MOD_ARRAY[@]}
+          mkdir -p build-diagnostics Done/Fabric_Quilt Done/Forge Done/NeoForge
+          CORES=$(nproc || echo 4)
 
-          # Biến đếm cấp số cộng: mỗi bộ module xong sẽ cộng dồn thêm +1536MB RAM và +1 Thread cho bộ tiếp theo!
-          DONE_STEPS=0
-          BASE_RAM=3072
-          STEP_RAM=1536
-          BASE_THREADS=2
-          MAX_RAM=13312
-
-          for d in "${MOD_ARRAY[@]}"; do
-            if [ -f "$d/gradlew" ]; then
-              mkdir -p "$d/gradle/wrapper"
-              if [ ! -s "$d/gradle/wrapper/gradle-wrapper.jar" ]; then
-                cp gradle/wrapper/gradle-wrapper.jar "$d/gradle/wrapper/gradle-wrapper.jar" 2>/dev/null || true
-              fi
-              chmod +x "$d/gradlew"
-            fi
-          done
-
-          build_indep() {
-            local mod="$1"
-            local heap_mb="$2"
-            local threads="$3"
-            local mod_name=$(basename "$mod")
-            local mc_ver="${mod_name#*-}"
-            find ~/.gradle/caches/fabric-loom/"${mc_ver}" -name "*at-patched.jar" -delete 2>/dev/null || true
-            echo "=== [ADDITIVE CASCADE] Building $mod (Allocated: ${heap_mb}MB RAM, ${threads} Threads) ==="
-            mkdir -p "$ROOT_DIR/build-diagnostics"
-            local log_file="$ROOT_DIR/build-diagnostics/${mod_name}.log"
-            if (cd "$mod" && GRADLE_OPTS="-Xmx${heap_mb}m -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:ActiveProcessorCount=${threads} -Dorg.gradle.daemon=false" ./gradlew build --console=plain --parallel --max-workers=${threads} --build-cache --stacktrace > "$log_file" 2>&1); then
-              echo ">>> [SUCCESS] $mod built successfully"
-              return 0
-            elif find "$mod/build/libs" -type f -name "*.jar" ! -name "*-dev.jar" ! -name "*-shadow.jar" ! -name "*-sources.jar" 2>/dev/null | grep -q .; then
-              echo ">>> [SUCCESS - JAR GENERATED] $mod produced valid JAR"
-              return 0
-            else
-              echo ">>> [FAILED] $mod failed to build. Tail of $log_file:"
-              tail -n 30 "$log_file" 2>/dev/null || true
-              return 1
-            fi
-          }
-
-          # Biên dịch tuần tự từng module độc lập với cấp phát tài nguyên tối đa (tránh race condition trong cache Loom của Gradle)
-          for m in "${MOD_ARRAY[@]}"; do
-            mod_ram=8192
-            mod_threads=$TOTAL_CORES
-            build_indep "$m" "$mod_ram" "$mod_threads" || true
-            DONE_STEPS=$(( DONE_STEPS + 1 ))
-          done
-
-          # Phase 2: Dồn tài nguyên sang Main Batch 1 & Main Batch 2
-          # v6.0.1 Part 159: Selective Subproject Inclusion - Cô lập cấu hình, ngăn Gradle root tải/remap subprojects chéo
-          export PAYBOT_ACTIVE_PROJECTS="${{ matrix.root_batch_1 }} ${{ matrix.root_batch_2 }}"
-          echo ">>> [SELECTIVE INCLUSION] Active root projects for this Node: $PAYBOT_ACTIVE_PROJECTS"
-
-          HEAP_MAIN_1=$(( BASE_RAM + DONE_STEPS * STEP_RAM ))
-          if [ "$HEAP_MAIN_1" -lt 9216 ]; then HEAP_MAIN_1=9216; fi
-          if [ "$HEAP_MAIN_1" -gt "$MAX_RAM" ]; then HEAP_MAIN_1=$MAX_RAM; fi
-          THREADS_MAIN_1=$(( BASE_THREADS + DONE_STEPS ))
-          if [ "$THREADS_MAIN_1" -gt "$TOTAL_CORES" ]; then THREADS_MAIN_1=$TOTAL_CORES; fi
-
-          if [ -n "${{ matrix.root_batch_1 }}" ]; then
-            echo ">>> [CASCADE -> MAIN 1] Completed=${DONE_STEPS} -> Pouring ${HEAP_MAIN_1}MB RAM & ${THREADS_MAIN_1} Threads into: ${{ matrix.root_batch_1 }}"
-            export GRADLE_OPTS="-Dorg.gradle.jvmargs=\"-Xmx${HEAP_MAIN_1}m -XX:MaxMetaspaceSize=2048m -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:ActiveProcessorCount=${THREADS_MAIN_1}\" -Dorg.gradle.daemon=true"
-            RETRY_1=0
-            while [ $RETRY_1 -lt 2 ]; do
-              if (gradle ${{ matrix.root_batch_1 }} --console=plain --parallel --max-workers=${THREADS_MAIN_1} --build-cache --continue --stacktrace 2>&1 | tee "$ROOT_DIR/build-diagnostics/${{ matrix.node_id }}-main1.log"); then
-                DONE_STEPS=$(( DONE_STEPS + 3 ))
+          if [ "${{ matrix.kind }}" = "root" ]; then
+            export PAYBOT_ACTIVE_PROJECTS="${{ matrix.targets }}"
+            echo "=== [ROOT CHUNK] Targets: $PAYBOT_ACTIVE_PROJECTS (Cores: $CORES) ==="
+            export GRADLE_OPTS="-Xmx10240m -XX:MaxMetaspaceSize=2048m -XX:+UseG1GC -XX:+ParallelRefProcEnabled"
+            RETRY=0
+            while [ $RETRY -lt 2 ]; do
+              if gradle ${{ matrix.targets }} --console=plain --parallel --max-workers="$CORES" --build-cache --continue --stacktrace 2>&1 | tee "$ROOT_DIR/build-diagnostics/${{ matrix.chunk_id }}.log"; then
                 break
               fi
-              RETRY_1=$(( RETRY_1 + 1 ))
-              echo ">>> [NETWORK RETRY $RETRY_1/2] Transient Mojang download timeout, retrying Main Batch 1 in 5s..."
+              RETRY=$((RETRY + 1))
+              echo ">>> Transient download/remap retry $RETRY/2 in 5s..."
               sleep 5
+            done
+            gradle --stop || true
+          else
+            MODS=(${{ matrix.targets }})
+            for mod in "${MODS[@]}"; do
+              mod_name=$(basename "$mod")
+              mc_ver="${mod_name#*-}"
+              if [ -f "$mod/gradlew" ]; then
+                mkdir -p "$mod/gradle/wrapper"
+                if [ ! -s "$mod/gradle/wrapper/gradle-wrapper.jar" ]; then
+                  cp gradle/wrapper/gradle-wrapper.jar "$mod/gradle/wrapper/gradle-wrapper.jar" 2>/dev/null || true
+                fi
+                chmod +x "$mod/gradlew"
+              fi
+              find ~/.gradle/caches/fabric-loom/"${mc_ver}" -name "*at-patched.jar" -delete 2>/dev/null || true
+              echo "=== [MODERN CHUNK] Building $mod ==="
+              log_file="$ROOT_DIR/build-diagnostics/${mod_name}.log"
+              if (cd "$mod" && GRADLE_OPTS="-Xmx8192m -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC -XX:+ParallelRefProcEnabled -Dorg.gradle.daemon=false" ./gradlew build --console=plain --parallel --max-workers="$CORES" --build-cache --stacktrace > "$log_file" 2>&1); then
+                echo ">>> [OK] $mod"
+              elif find "$mod/build/libs" -type f -name "*.jar" ! -name "*-dev.jar" ! -name "*-shadow.jar" ! -name "*-sources.jar" 2>/dev/null | grep -q .; then
+                echo ">>> [OK - JAR PRESENT] $mod"
+              else
+                echo ">>> [FAIL] $mod — tail of log:"
+                tail -n 30 "$log_file" || true
+              fi
             done
           fi
 
-          if [ -n "${{ matrix.root_batch_2 }}" ]; then
-            HEAP_MAIN_2=$(( BASE_RAM + DONE_STEPS * STEP_RAM ))
-            if [ "$HEAP_MAIN_2" -lt 11264 ]; then HEAP_MAIN_2=11264; fi
-            if [ "$HEAP_MAIN_2" -gt "$MAX_RAM" ]; then HEAP_MAIN_2=$MAX_RAM; fi
-
-            echo ">>> [CASCADE -> MAIN 2] Completed=${DONE_STEPS} -> Pouring ${HEAP_MAIN_2}MB RAM & ${TOTAL_CORES} Threads into: ${{ matrix.root_batch_2 }}"
-            export GRADLE_OPTS="-Dorg.gradle.jvmargs=\"-Xmx${HEAP_MAIN_2}m -XX:MaxMetaspaceSize=2048m -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:ActiveProcessorCount=${TOTAL_CORES}\" -Dorg.gradle.daemon=true"
-            RETRY_2=0
-            while [ $RETRY_2 -lt 2 ]; do
-              if (gradle ${{ matrix.root_batch_2 }} --console=plain --parallel --max-workers=${TOTAL_CORES} --build-cache --continue --stacktrace 2>&1 | tee "$ROOT_DIR/build-diagnostics/${{ matrix.node_id }}-main2.log"); then
-                DONE_STEPS=$(( DONE_STEPS + 3 ))
-                break
-              fi
-              RETRY_2=$(( RETRY_2 + 1 ))
-              echo ">>> [NETWORK RETRY $RETRY_2/2] Transient Mojang download timeout, retrying Main Batch 2 in 5s..."
-              sleep 5
-            done
-          fi
-          gradle --stop || true
-
-      - name: Harvest Node JARs
+      - name: Harvest Chunk Production JARs
         if: always()
         shell: bash
         run: |
-          mkdir -p Done/Fabric_Quilt Done/Forge Done/NeoForge Done/Plugins
+          mkdir -p Done/Fabric_Quilt Done/Forge Done/NeoForge
           find . -type f -path '*/build/libs/*.jar' | while read -r f; do
             fname=$(basename "$f")
             case "$fname" in
-              *-dev.jar|*-shadow.jar|*-sources.jar) continue ;;
+              *-dev.jar|*-shadow.jar|*-sources.jar|paybot-core-*.jar) continue ;;
             esac
             fsize=$(wc -c < "$f")
-            if [ "$fsize" -lt 1024 ]; then
-              continue
-            fi
+            if [ "$fsize" -lt 1024 ]; then continue; fi
             case "$f" in
               */Fabric_Loader/*) cp "$f" Done/Fabric_Quilt/ 2>/dev/null || true ;;
               */Forge_Loader/*) cp "$f" Done/Forge/ 2>/dev/null || true ;;
               */NeoForge_Loader/*) cp "$f" Done/NeoForge/ 2>/dev/null || true ;;
-              */plugin/*) cp "$f" Done/Plugins/ 2>/dev/null || true ;;
             esac
           done
 
-      - name: Upload Node Done
+      - name: Upload Chunk JARs (compression-level 0)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: done-${{ matrix.node_id }}
+          name: done-${{ matrix.chunk_id }}
           path: Done/
+          compression-level: 0
           retention-days: 1
           if-no-files-found: ignore
 
-      - name: Upload Node Diagnostics
+      - name: Upload Chunk Diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: diag-${{ matrix.node_id }}
+          name: diag-${{ matrix.chunk_id }}
           path: build-diagnostics/
+          compression-level: 0
           retention-days: 1
           if-no-files-found: ignore
 
-  collect-and-verify:
-    name: Collect, Audit and Package Artifacts
+  collect_verify_package:
+    name: "3. Collect, Verify & Package Paybot-Done"
     runs-on: ubuntu-latest
-    needs: [build-plugin, build-elastic-cluster]
+    needs: [prepare_core_and_plugin, build_mod_chunks]
     if: always()
-
+    timeout-minutes: 10
     steps:
-      - name: Checkout source
+      - name: Checkout validator & metadata
         uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            gradle.properties
+            tools/jar_validator.py
 
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-
-      - name: Create directories
-        shell: bash
-        run: |
-          mkdir -p Done/Fabric_Quilt Done/Forge Done/NeoForge Done/Plugins
-          mkdir -p build-diagnostics artifacts
 
       - name: Download All Done Artifacts
         uses: actions/download-artifact@v4
@@ -315,7 +352,7 @@ jobs:
           merge-multiple: true
           path: Done/
 
-      - name: Download All Diag Artifacts
+      - name: Download All Diagnostics
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
@@ -323,50 +360,45 @@ jobs:
           merge-multiple: true
           path: build-diagnostics/
 
-      - name: Synchronize artifacts folder
-        shell: bash
-        run: |
-          find Done -type f -name "*.jar" -exec cp {} artifacts/ \; 2>/dev/null || true
-
-      - name: Run JAR Validator
+      - name: Run Optional JAR Validator
+        if: ${{ inputs.run_validator }}
         shell: bash
         run: |
           if [ -f tools/jar_validator.py ]; then
             python tools/jar_validator.py || true
           fi
 
-      - name: Upload Official Done folder
+      - name: Upload Final PayBot-Done Artifact
         uses: actions/upload-artifact@v4
         with:
           name: PayBot-Done
           path: Done/
-          retention-days: 1
+          compression-level: 0
+          retention-days: 3
           if-no-files-found: warn
 
-      - name: Upload Official Diagnostics
+      - name: Upload Combined Diagnostics
         uses: actions/upload-artifact@v4
         with:
           name: PayBot-Diagnostics
           path: build-diagnostics/
-          retention-days: 1
+          retention-days: 2
           if-no-files-found: ignore
 
-      - name: Check Overall Build Status
+      - name: Final Audit Summary
         shell: bash
         run: |
-          echo "========================================================"
-          echo "=== PAYBOT BUILD AUDIT & STATUS SUMMARY ==="
-          echo "========================================================"
+          EXPECTED="${{ needs.prepare_core_and_plugin.outputs.expected_jars }}"
           TOTAL_JARS=$(find Done -type f -name "*.jar" 2>/dev/null | wc -l)
-          echo ">>> Total production JARs collected: $TOTAL_JARS"
+          echo "========================================================"
+          echo "=== PAYBOT v8.0.0 BUILD SUMMARY ==="
+          echo ">>> Collected production JARs: $TOTAL_JARS / Expected: $EXPECTED"
           find Done -type f -name "*.jar" | sort | while read -r j; do
             echo "  - $(basename "$j") ($(wc -c < "$j") bytes)"
           done
           echo "========================================================"
-          if [ "$TOTAL_JARS" -lt 68 ]; then
-            echo "❌ Less than expected JARs found ($TOTAL_JARS, expected >= 68)!"
+          if [ "$TOTAL_JARS" -lt "$EXPECTED" ]; then
+            echo "ERROR: Missing JARs ($TOTAL_JARS < $EXPECTED). Inspect PayBot-Diagnostics."
             exit 1
-          else
-            echo "✅ BUILD COMPLETED SUCCESSFULLY WITH $TOTAL_JARS PRODUCTION JARS!"
-            echo "========================================================"
           fi
+          echo "BUILD COMPLETED SUCCESSFULLY WITH $TOTAL_JARS PRODUCTION JARS!"

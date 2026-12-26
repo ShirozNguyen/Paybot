@@ -126,8 +126,9 @@ public class QRMapManager implements Listener {
                     plugin.getConfig().getString("sepay-api.bank-short-name",
                     plugin.getConfig().getString("sepay.bank-name", "")).trim();
             String bAcct = (bankAccount != null && !bankAccount.isEmpty()) ? bankAccount :
+                    plugin.getConfig().getString("sepay.account-number",
                     plugin.getConfig().getString("sepay-api.bank-account-number",
-                    plugin.getConfig().getString("sepay.bank-account", "")).trim();
+                    plugin.getConfig().getString("sepay.bank-account", ""))).trim();
             String aName = (accountName != null && !accountName.isEmpty()) ? accountName :
                     plugin.getConfig().getString("sepay-api.account-holder-name",
                     plugin.getConfig().getString("sepay.account-name", "")).trim();

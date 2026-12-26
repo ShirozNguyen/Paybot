@@ -3,7 +3,7 @@ plugins {
 }
 
 base {
-    archivesName = "PayBot-Mod-Forge-1.16.2"
+    archivesName = "Paybot-Mod-Forge-1.16.2"
 }
 
 configurations {

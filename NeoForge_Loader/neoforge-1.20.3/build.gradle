@@ -16,7 +16,7 @@ plugins {
 }
 
 base {
-    archivesName = "PayBot-Mod-NeoForge-1.20.3"
+    archivesName = "Paybot-Mod-NeoForge-1.20.3"
 }
 
 configurations {

@@ -31,10 +31,13 @@ Servers/
 *.tar.gz
 .architectury-transformer/
 scratch/
+temp_diag/
+artifacts/
 test/
 tools/
 .agents/
 docs/
+.github/release_notes/
 
 # IDE
 .idea/
@@ -71,3 +74,8 @@ SHA256SUMS
 *.token
 .git_token_tmp
 modrinth.json
+
+# Python bytecode
+__pycache__/
+*.pyc
+*.pyo

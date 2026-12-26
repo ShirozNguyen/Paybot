@@ -55,7 +55,7 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 base {
-    archivesName = "PayBot-Mod-NeoForge-1.21.6"
+    archivesName = "Paybot-Mod-NeoForge-1.21.6"
 }
 
 configurations {
@@ -69,6 +69,7 @@ configurations {
 
 dependencies {
     neoForge "net.neoforged:neoforge:${project.neoforge_version}"
+    modApi "dev.architectury:architectury-neoforge:17.0.6"
 
     // Cùng danh sách thư viện shade như forge-legacy/forge-modern (đảm bảo nhất quán)
     shadowBundle 'org.xerial:sqlite-jdbc:3.45.3.0'

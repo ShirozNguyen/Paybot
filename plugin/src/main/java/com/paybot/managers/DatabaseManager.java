@@ -927,7 +927,7 @@ public class DatabaseManager {
      */
     public synchronized boolean hasSePayTransaction(long transactionId) {
         Connection c = useMySQL ? (tryConnectMySQL() ? conn : null) : bankConn;
-        if (c == null) return false;
+        if (c == null) return true; // Fail-closed to prevent duplicate payout when DB unavailable
         String sql = "SELECT 1 FROM sepay_transactions WHERE transaction_id=? LIMIT 1";
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setLong(1, transactionId);
@@ -935,7 +935,8 @@ public class DatabaseManager {
                 return rs.next();
             }
         } catch (SQLException e) {
-            return false;
+            plugin.getLogger().warning("[DB] hasSePayTransaction error (fail-closed): " + e.getMessage());
+            return true;
         }
     }
 
@@ -1687,9 +1688,20 @@ public class DatabaseManager {
 
     // ─── v5.5.8 Part 122: Idempotency Ledger (Reward Deliveries) ──────────────
 
+    public synchronized boolean isConnected() {
+        try {
+            if (useMySQL) {
+                return tryConnectMySQL() && conn != null && !conn.isClosed() && conn.isValid(3);
+            }
+            return bankConn != null && !bankConn.isClosed();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     public synchronized boolean hasRewardDelivery(String paymentType, String paymentReference, String rewardHash) {
         Connection c = useMySQL ? (tryConnectMySQL() ? conn : null) : rewardConn;
-        if (c == null) return false;
+        if (c == null) return true; // Fail-closed to prevent duplicate payout when DB unavailable
         String sql = "SELECT 1 FROM reward_deliveries WHERE payment_type=? AND payment_reference=? AND reward_hash=? LIMIT 1";
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, paymentType);
@@ -1699,8 +1711,8 @@ public class DatabaseManager {
                 return rs.next();
             }
         } catch (SQLException e) {
-            plugin.getLogger().warning("[DB] hasRewardDelivery error: " + e.getMessage());
-            return false;
+            plugin.getLogger().warning("[DB] hasRewardDelivery error (fail-closed): " + e.getMessage());
+            return true;
         }
     }
 

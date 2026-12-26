@@ -194,6 +194,7 @@ includeTarget('NeoForge_Loader:neoforge-1.21.1')
 // v5.5.5 Part 66: neoforge-1.21.10, neoforge-1.21.11 KHÔNG được include() ở đây nữa — lỗi build
 // thật xác nhận "Unfixable conflicts" khi remap qua dev.architectury.loom 1.7.435 (quá cũ cho
 // NeoForge ở MC 1.21.10+). 2 module này giờ là project Gradle HOÀN TOÀN ĐỘC LẬP. Xem LOG.md Part 66.
+include('paybot-core')
 includeTarget('plugin')
 
 // v5.5.5 Part 48: bắt đầu dải 26.x (xem LOG.md Part 44 cho bối cảnh gốc + Part 48 cho research

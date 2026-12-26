@@ -34,7 +34,7 @@ public class PayBotMod {
 
     public static final String MOD_ID = "paybot";
 
-    public static final String DEFAULT_BOT_URL = "https://YOUR_VPS_IP:24733";
+    public static final String DEFAULT_BOT_URL = "";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
     private static PayBotMod INSTANCE;

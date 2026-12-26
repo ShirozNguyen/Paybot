@@ -1288,7 +1288,7 @@ public class DatabaseManager {
 
     public synchronized boolean hasRewardDelivery(String paymentType, String paymentReference, String rewardHash) {
         Connection c = useMySQL ? (tryConnectMySQL() ? conn : null) : rewardConn;
-        if (c == null) return false;
+        if (c == null) return true;
         String sql = "SELECT 1 FROM reward_deliveries WHERE payment_type=? AND payment_reference=? AND reward_hash=? LIMIT 1";
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, paymentType);
@@ -1299,7 +1299,7 @@ public class DatabaseManager {
             }
         } catch (SQLException e) {
             PayBotMod.LOGGER.warn("[DB] hasRewardDelivery error: " + e.getMessage());
-            return false;
+            return true;
         }
     }
 

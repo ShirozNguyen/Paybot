@@ -184,7 +184,7 @@ public class LocalOrderManager {
 
     public List<BankOrder> getPendingBankOrders() {
         return bankOrders.values().stream()
-                .filter(o -> !BANK_APPROVED.equals(o.status) && !BANK_EXPIRED.equals(o.status) && !BANK_UNDERPAID.equals(o.status))
+                .filter(o -> BANK_PENDING.equals(o.status))
                 .collect(Collectors.toList());
     }
 

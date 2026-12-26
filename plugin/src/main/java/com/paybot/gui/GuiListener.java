@@ -230,6 +230,7 @@ public final class GuiListener implements Listener {
         GuiSession s = GuiSession.get(player.getUniqueId());
         if (!s.isWaitingForChat()) {
             s.stage = GuiSession.Stage.NONE;
+            s.testMode = false;
         }
     }
 

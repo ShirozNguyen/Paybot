@@ -106,7 +106,7 @@ public class NapBankGui {
         }
 
         int closeSlot = (rows - 1) * 9 + 4;
-        gui.setSlot(closeSlot, GuiUtil.getCloseItem(), "§c§lĐóng", List.of("§7Nhấn để đóng"), () -> gui.close());
+        gui.setSlot(closeSlot, GuiUtil.getCloseItem(), "§c§lĐóng", List.of("§7Nhấn để đóng"), () -> { GuiSession.clear(player.getUUID()); gui.close(); });
         GuiUtil.fillGlass(gui);
         gui.open();
     }

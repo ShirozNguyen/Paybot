@@ -24,8 +24,8 @@ public final class NapTheCommand implements CommandExecutor {
             return true;
         }
         // No args → open GUI directly (GUI itself shows config prompt if needed)
-        if (!DynamicPaymentCommandRegistry.getInstance().isCardEnabled() && !player.hasPermission("paybot.admin")) {
-            player.sendMessage("§c[PayBot] Lệnh này đã bị admin vô hiệu hoá!");
+        if (!DynamicPaymentCommandRegistry.getInstance().isCardEnabled() && !player.hasPermission("naptien.admin")) {
+            player.sendMessage("§c[Paybot] Lệnh này hiện đang được tạm khóa bởi quản trị viên!");
             return true;
         }
 

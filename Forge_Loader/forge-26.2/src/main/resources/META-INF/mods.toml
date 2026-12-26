@@ -7,9 +7,9 @@ license="MIT"
 [[mods]]
 modId="paybot"
 version="${version}"
-displayName="PayBot"
+displayName="Paybot"
 authors="TheRealShiroz"
-description="PayBot Mod Multi-Loader - Payment and Bank QR code integration for Minecraft."
+description="Paybot Multi-Loader - Payment and Bank QR code integration for Minecraft."
 
 [[dependencies.paybot]]
 modId="forge"

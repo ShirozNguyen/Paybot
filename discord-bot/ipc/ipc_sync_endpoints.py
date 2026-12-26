@@ -1,17 +1,18 @@
 """
-IpcSyncEndpoints — Các API endpoints nội bộ nhận lệnh từ Minecraft Plugin / Mod.
-Tuân thủ Rule 17 (Class chuyên trách duy nhất).
+Internal IPC endpoints receiving configuration sync and payment alerts from Paybot servers.
+Enforces fail-closed X-Secret-Key authentication on every mutating endpoint.
 """
 
-from fastapi import APIRouter, Request, Header, HTTPException
-from fastapi.responses import JSONResponse
+import hmac
 import logging
+from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
 
 log = logging.getLogger(__name__)
 
 
 class IpcSyncEndpoints:
-    """Class định nghĩa và gắn các router xử lý IPC nội bộ từ Minecraft."""
+    """Defines authenticated internal HTTP routes for Minecraft-to-Discord IPC."""
 
     def __init__(self, config_manager, sync_bridge, reward_notifier):
         self.config_manager = config_manager
@@ -20,38 +21,35 @@ class IpcSyncEndpoints:
         self.router = APIRouter(prefix="/internal")
         self._register_routes()
 
+    def _require_secret(self, provided_key: str) -> None:
+        expected_key = (self.config_manager.get("ipc", "secret_key", "") or "").strip()
+        # Fail-closed: reject if secret_key is missing OR does not match
+        if not expected_key or not provided_key or not hmac.compare_digest(provided_key.strip(), expected_key):
+            raise HTTPException(status_code=403, detail="Forbidden: Missing or invalid IPC secret key.")
+
     def _register_routes(self) -> None:
         @self.router.get("/status")
         async def handle_status():
-            """Endpoint kiểm tra trạng thái hoạt động của Bot (Ping)."""
             return {
                 "status": "online",
-                "companion": "PayBot Discord Companion",
-                "version": "7.0.0"
+                "companion": "Paybot Discord Companion",
+                "version": "8.0.0",
             }
 
         @self.router.post("/sync-from-game")
         async def handle_sync_from_game(request: Request, x_secret_key: str = Header(None)):
-            """Nhận dữ liệu cấu hình đồng bộ thời gian thực từ Minecraft Server."""
-            expected_key = self.config_manager.get("ipc", "secret_key", "").strip()
-            if expected_key and x_secret_key != expected_key:
-                raise HTTPException(status_code=403, detail="Forbidden: Sai mã khóa bảo mật IPC.")
-
+            self._require_secret(x_secret_key or "")
             try:
                 payload = await request.json()
                 success = self.sync_bridge.apply_sync_from_game(payload)
                 return {"success": success, "message": "Synced successfully"}
             except Exception as e:
-                log.error(f"[IpcSyncEndpoints] Lỗi đồng bộ: {e}")
+                log.error("[IpcSyncEndpoints] Sync error: %s", e)
                 return JSONResponse(status_code=400, content={"success": False, "error": str(e)})
 
         @self.router.post("/notify-payment")
         async def handle_notify_payment(request: Request, x_secret_key: str = Header(None)):
-            """Nhận tín hiệu nạp thành công từ Minecraft Server để phát sóng vào Discord Channel."""
-            expected_key = self.config_manager.get("ipc", "secret_key", "").strip()
-            if expected_key and x_secret_key != expected_key:
-                raise HTTPException(status_code=403, detail="Forbidden: Sai mã khóa bảo mật IPC.")
-
+            self._require_secret(x_secret_key or "")
             try:
                 data = await request.json()
                 player_name = data.get("player_name", "Unknown")
@@ -59,8 +57,10 @@ class IpcSyncEndpoints:
                 amount = int(data.get("amount", 0))
                 code = data.get("code", "")
 
-                success = await self.reward_notifier.send_payment_notification(player_name, tx_type, amount, code)
+                success = await self.reward_notifier.send_payment_notification(
+                    player_name, tx_type, amount, code
+                )
                 return {"success": success}
             except Exception as e:
-                log.error(f"[IpcSyncEndpoints] Lỗi gửi thông báo nạp: {e}")
+                log.error("[IpcSyncEndpoints] Notification error: %s", e)
                 return JSONResponse(status_code=400, content={"success": False, "error": str(e)})

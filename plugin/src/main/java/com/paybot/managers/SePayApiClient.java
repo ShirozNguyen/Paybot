@@ -42,6 +42,8 @@ public class SePayApiClient {
     }
 
     private String token() {
+        String primary = plugin.getConfig().getString("sepay.api-token", "").trim();
+        if (!primary.isEmpty()) return primary;
         return plugin.getConfig().getString("sepay-api.api-token", "").trim();
     }
 
@@ -147,17 +149,22 @@ public class SePayApiClient {
             result.error = "Token SePay không hợp lệ (Đã đạt giới hạn 5 lần thử thất bại).";
             return result;
         }
+        HttpURLConnection con = null;
         try {
             URL url = new URL(baseUrl() + path);
-            HttpURLConnection con = (HttpURLConnection) url.openConnection();
+            con = (HttpURLConnection) url.openConnection();
             con.setRequestMethod("GET");
             con.setRequestProperty("Authorization", "Bearer " + curToken);
             con.setRequestProperty("Content-Type", "application/json");
             con.setConnectTimeout(15_000);
             con.setReadTimeout(15_000);
             int code = con.getResponseCode();
-            InputStream is = (code >= 200 && code < 300) ? con.getInputStream() : con.getErrorStream();
-            String body = is != null ? new String(is.readAllBytes(), StandardCharsets.UTF_8) : "";
+            String body = "";
+            try (InputStream is = (code >= 200 && code < 300) ? con.getInputStream() : con.getErrorStream()) {
+                if (is != null) {
+                    body = new String(is.readAllBytes(), StandardCharsets.UTF_8);
+                }
+            }
             if (code == 401 || code == 403) {
                 if (!curToken.equals(lastFailedToken)) {
                     consecutiveAuthFailures = 0;
@@ -165,19 +172,25 @@ public class SePayApiClient {
                 }
                 consecutiveAuthFailures++;
                 if (consecutiveAuthFailures <= MAX_AUTH_FAILURES) {
-                    NotificationManager.warn(plugin, "sepay-error", "[PayBot] SePay API: Token không hợp lệ hoặc không có quyền truy cập (HTTP " + code + ") [Lần " + consecutiveAuthFailures + "/" + MAX_AUTH_FAILURES + "].");
-                    if (consecutiveAuthFailures == MAX_AUTH_FAILURES) {
-                        NotificationManager.warn(plugin, "sepay-error", "[PayBot] SePay API: Đã đạt tối đa 5 lần thử thất bại Token SePay. Dừng polling cho tới khi token được cập nhật trong config hoặc reload plugin.");
-                    }
+                    NotificationManager.warn(plugin, "sepay-error", "[Paybot] SePay API: invalid or unauthorized token (HTTP " + code + ") [" + consecutiveAuthFailures + "/" + MAX_AUTH_FAILURES + "].");
                 }
                 result.error = "Token không hợp lệ hoặc không có quyền truy cập (HTTP " + code + ").";
                 return result;
             }
-            consecutiveAuthFailures = 0; // Reset khi thành công
-            result.body = parseJsonSafe(body).getAsJsonObject();
+            consecutiveAuthFailures = 0;
+            JsonElement parsed = parseJsonSafe(body);
+            if (parsed != null && parsed.isJsonObject()) {
+                result.body = parsed.getAsJsonObject();
+            } else {
+                result.error = "SePay returned non-JSON response (HTTP " + code + ").";
+            }
         } catch (Exception e) {
-            NotificationManager.warn(plugin, "sepay-error", "[PayBot] SePay API lỗi (" + path + "): " + e.getMessage());
+            NotificationManager.warn(plugin, "sepay-error", "[Paybot] SePay API error (" + path + "): " + e.getMessage());
             result.error = "Lỗi mạng: " + e.getMessage();
+        } finally {
+            if (con != null) {
+                con.disconnect();
+            }
         }
         return result;
     }

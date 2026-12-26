@@ -47,11 +47,14 @@ public final class NapTheGui {
     // ─── Open telco GUI ───────────────────────────────────────────────────────
     public static void openTelcoGui(Player player) {
         PayBotGuiHolder holder = new PayBotGuiHolder(PayBotGuiHolder.GuiType.NAP_THE_TELCO);
-        Inventory inv = Bukkit.createInventory(holder, 27, "§6§lChọn nhà mạng");
+        com.paybot.PayBotPlugin plugin = com.paybot.PayBotPlugin.getInstance();
+        String customTitle = (plugin != null) ? plugin.getConfig().getString("gui.title-card", "§6§lChọn nhà mạng") : "§6§lChọn nhà mạng";
+        if (customTitle == null || customTitle.trim().isEmpty()) customTitle = "§6§lChọn nhà mạng";
+        customTitle = org.bukkit.ChatColor.translateAlternateColorCodes('&', customTitle);
+        Inventory inv = Bukkit.createInventory(holder, 27, customTitle);
         holder.setInventory(inv);
         fillGlass(inv);
 
-        com.paybot.PayBotPlugin plugin = com.paybot.PayBotPlugin.getInstance();
         boolean customLoreEnabled = plugin != null && plugin.getConfig().getBoolean("custom-lore.enabled", false);
         boolean customNameEnabled = plugin != null && plugin.getConfig().getBoolean("custom-name.enabled", false);
 

@@ -59,7 +59,7 @@ minecraft {
 }
 
 base {
-    archivesName = "PayBot-Mod-Forge-26.2"
+    archivesName = "Paybot-Mod-Forge-26.2"
 }
 
 java {

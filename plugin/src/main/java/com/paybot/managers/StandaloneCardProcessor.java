@@ -246,8 +246,13 @@ public class StandaloneCardProcessor {
         String site       = getCardSite();
         String partnerId  = getCardPartnerId();
         String partnerKey = getCardPartnerKey();
-        String apiUrl     = SUPPORTED_SITES.get(site);
-        if (apiUrl == null || partnerId.isEmpty() || partnerKey.isEmpty()) {
+        String apiUrl     = com.paybot.core.payment.CustomCardEndpointResolver.resolveSafeEndpoint(site);
+        if (apiUrl == null) {
+            NotificationManager.warn(plugin, "card-api-error",
+                    "[Paybot] Invalid or blocked card gateway endpoint: " + site);
+            return null;
+        }
+        if (partnerId.isEmpty() || partnerKey.isEmpty()) {
             String[] creds = DirectCardSubmitHandler.resolveCredentials(plugin, site);
             if (creds != null && !creds[0].isEmpty() && !creds[1].isEmpty()) {
                 partnerId = creds[0];
@@ -262,34 +267,46 @@ public class StandaloneCardProcessor {
     }
 
     /**
-     * Check trạng thái thẻ đang PROCESSING với retry.
-     * @return JsonObject kết quả, hoặc null nếu mạng lỗi (bỏ qua, thử lần sau)
+     * Checks processing card status against either built-in or custom third-party endpoints.
+     * Supports POST first with GET fallback and standard MD5(partnerKey + code + serial) signing.
      */
     private JsonObject callCheckApiWithRetry(String requestId, String telco, int denom,
                                               String cardCode, String cardSerial) {
         String site       = getCardSite();
         String partnerId  = getCardPartnerId();
         String partnerKey = getCardPartnerKey();
-        String apiUrl     = SUPPORTED_SITES.get(site);
+        String apiUrl     = com.paybot.core.payment.CustomCardEndpointResolver.resolveSafeEndpoint(site);
         if (apiUrl == null || partnerId.isEmpty() || partnerKey.isEmpty()) return null;
 
-        String sign  = md5(partnerKey + requestId);
+        String sign = md5(partnerKey + cardCode + cardSerial);
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("partner_id", partnerId);
+        params.put("request_id", requestId);
+        params.put("sign",       sign);
+        params.put("command",    "check");
+        params.put("telco",      telco.toUpperCase());
+        params.put("code",       cardCode);
+        params.put("serial",     cardSerial);
+        params.put("amount",     String.valueOf(denom));
+
         String query = "partner_id=" + enc(partnerId)
                 + "&request_id=" + enc(requestId)
                 + "&sign="       + enc(sign)
                 + "&command=check"
-                + "&telco="      + enc(telco)
+                + "&telco="      + enc(telco.toUpperCase())
                 + "&code="       + enc(cardCode)
                 + "&serial="     + enc(cardSerial)
                 + "&amount="     + denom;
 
         for (int attempt = 1; attempt <= MAX_CHECK_RETRIES; attempt++) {
             try {
-                JsonObject result = getJson(apiUrl + "?" + query);
-                if (result != null) return result;
+                JsonObject postRes = postForm(apiUrl, params);
+                if (postRes != null && postRes.has("status")) return postRes;
+                JsonObject getRes = getJson(apiUrl + "?" + query);
+                if (getRes != null && getRes.has("status")) return getRes;
             } catch (Exception e) {
                 NotificationManager.warn(plugin, "card-api-error",
-                        "[PayBot] Lỗi check thẻ với web gạch thẻ §e" + site + "§7 (attempt " + attempt + "/"
+                        "[Paybot] Card status check failed for " + site + " (attempt " + attempt + "/"
                         + MAX_CHECK_RETRIES + "): " + e.getMessage());
             }
             if (attempt < MAX_CHECK_RETRIES) {
@@ -316,11 +333,11 @@ public class StandaloneCardProcessor {
             return;
         }
 
-        // Idempotency: Nếu đơn đã được duyệt hoặc hoàn thành thì bỏ qua
         if (LocalOrderManager.CARD_APPROVED.equals(order.status)
                 || LocalOrderManager.CARD_CONFIRMED.equals(order.status)
-                || LocalOrderManager.CARD_REWARD_DONE.equals(order.status)) {
-            plugin.getLogger().info("[Card IPN] Đơn " + requestId + " đã ở trạng thái hoàn thành (" + order.status + "), bỏ qua.");
+                || LocalOrderManager.CARD_REWARD_DONE.equals(order.status)
+                || LocalOrderManager.CARD_SUCCESS.equals(order.status)) {
+            plugin.getLogger().info("[Card IPN] Order " + requestId + " already processed (" + order.status + "), skipping.");
             return;
         }
 
@@ -356,9 +373,10 @@ public class StandaloneCardProcessor {
                     return;
                 }
 
-                // Cập nhật PAYMENT_CONFIRMED và claim atomic REWARD_PROCESSING
                 plugin.getLocalOrderManager().updateCardStatus(requestId, LocalOrderManager.CARD_CONFIRMED, message);
-                plugin.getLocalOrderManager().claimCardOrderForReward(requestId);
+                if (!plugin.getLocalOrderManager().claimCardOrderForReward(requestId)) {
+                    return;
+                }
 
                 SchedulerUtils.runSync(plugin, () -> {
                     boolean wasOnline = RewardDispatcher.dispatchOrQueue(
@@ -453,8 +471,8 @@ public class StandaloneCardProcessor {
         String site = getCardSite();
         String partnerId = getCardPartnerId();
         String partnerKey = getCardPartnerKey();
-        return !site.isEmpty() && !partnerId.isEmpty() && !partnerKey.isEmpty()
-                && SUPPORTED_SITES.containsKey(site);
+        return com.paybot.core.payment.CustomCardEndpointResolver.isValidEndpointOrDomain(site)
+                && !partnerId.isEmpty() && !partnerKey.isEmpty();
     }
 
     private JsonObject postForm(String urlStr, Map<String, String> params) {

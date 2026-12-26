@@ -15,18 +15,13 @@ import org.bukkit.inventory.ItemStack;
 import java.util.*;
 
 /**
- * SetupTransactionManagerGui — v7.0.2 (Part 186)
- * TUÂN THỦ RULE 17: Container Menu 54 ô Quản lý & Lọc Đơn Nạp từ CSDL/Runtime Thật.
- * <p>
- * ĐẶC TẢ:
- * 1. 3 Bộ lọc trạng thái: ⏳ Chờ duyệt (PENDING), ✅ Thành công (SUCCESS), ❌ Thất bại (FAILED).
- * 2. Phân trang mượt mà (21 items / trang).
- * 3. Kết nối dữ liệu sống từ DatabaseManager & LocalOrderManager.
- * 4. Cho phép Shift+Click vào đơn PENDING để mở TransactionApproveConfirmGui duyệt thủ công.
+ * 54-slot transaction manager GUI with ALL/PENDING/SUCCESS/FAILED filters and safe pagination.
+ *
+ * @version 2.0.0
  */
 public class SetupTransactionManagerGui implements InventoryHolder {
 
-    public static final String TITLE = "§e§lQuản Lý Đơn Nạp §8(v7.0.2)";
+    public static final String TITLE = "§e§lQuản Lý Đơn Nạp §8(v8.0.0)";
     public static final int[] ORDER_SLOTS = {
             10, 11, 12, 13, 14, 15, 16,
             19, 20, 21, 22, 23, 24, 25,
@@ -35,14 +30,15 @@ public class SetupTransactionManagerGui implements InventoryHolder {
 
     private final PayBotPlugin plugin;
     private final Inventory inventory;
-    private final String statusFilter; // ALL, PENDING, SUCCESS, FAILED
-    private final int page;
+    private final String statusFilter;
+    private int currentPage;
+    private int totalPages;
     private final Map<Integer, UnifiedOrder> slotToOrderMap = new HashMap<>();
 
     public SetupTransactionManagerGui(PayBotPlugin plugin, String statusFilter, int page) {
         this.plugin = plugin;
-        this.statusFilter = statusFilter != null ? statusFilter : "ALL";
-        this.page = Math.max(0, page);
+        this.statusFilter = statusFilter != null ? statusFilter.toUpperCase() : "ALL";
+        this.currentPage = Math.max(0, page);
         this.inventory = Bukkit.createInventory(this, 54, TITLE + " [" + this.statusFilter + "]");
         buildLayout();
     }
@@ -53,41 +49,47 @@ public class SetupTransactionManagerGui implements InventoryHolder {
             inventory.setItem(i, border);
         }
 
-        // Slot 2: Bộ lọc Chờ Duyệt
-        Material clock = VanillaItemRegistry.resolveMaterial("CLOCK", "WATCH");
-        inventory.setItem(2, VanillaItemRegistry.createItem(clock,
-                ("PENDING".equals(statusFilter) ? "§a§l▶ " : "§7") + "§e§l⏳ Đơn Chờ Duyệt (PENDING)",
-                "§7Lọc các đơn đang chờ đối soát hoặc xác nhận thẻ.",
+        // Row 1 Filter Tabs: ALL (1), PENDING (3), SUCCESS (5), FAILED (7)
+        Material compass = VanillaItemRegistry.resolveMaterial("COMPASS", "BOOK");
+        inventory.setItem(1, VanillaItemRegistry.createItem(compass,
+                ("ALL".equals(statusFilter) ? "§a§l▶ " : "§7") + "§b§lTất Cả Đơn (ALL)",
+                "§7Hiển thị toàn bộ đơn nạp Bank và Thẻ cào.",
                 "",
-                "PENDING".equals(statusFilter) ? "§a✔ Đang lọc theo trạng thái này" : "§e▶ [Click] để lọc đơn Chờ duyệt"));
+                "ALL".equals(statusFilter) ? "§a✔ Đang chọn bộ lọc này" : "§e▶ [Click] để xem tất cả"));
 
-        // Slot 4: Bộ lọc Thành Công
+        Material clock = VanillaItemRegistry.resolveMaterial("CLOCK", "WATCH");
+        inventory.setItem(3, VanillaItemRegistry.createItem(clock,
+                ("PENDING".equals(statusFilter) ? "§a§l▶ " : "§7") + "§e§lĐơn Chờ Xử Lý (PENDING)",
+                "§7Lọc các đơn đang chờ thanh toán hoặc chờ duyệt thưởng.",
+                "",
+                "PENDING".equals(statusFilter) ? "§a✔ Đang chọn bộ lọc này" : "§e▶ [Click] để lọc đơn Chờ"));
+
         Material emerald = VanillaItemRegistry.resolveMaterial("EMERALD", "EMERALD_BLOCK");
-        inventory.setItem(4, VanillaItemRegistry.createItem(emerald,
-                ("SUCCESS".equals(statusFilter) ? "§a§l▶ " : "§7") + "§a§l✅ Đơn Thành Công (SUCCESS)",
+        inventory.setItem(5, VanillaItemRegistry.createItem(emerald,
+                ("SUCCESS".equals(statusFilter) ? "§a§l▶ " : "§7") + "§a§lĐơn Thành Công (SUCCESS)",
                 "§7Lọc các đơn nạp tiền đã hoàn tất và giao thưởng.",
                 "",
-                "SUCCESS".equals(statusFilter) ? "§a✔ Đang lọc theo trạng thái này" : "§e▶ [Click] để lọc đơn Thành công"));
+                "SUCCESS".equals(statusFilter) ? "§a✔ Đang chọn bộ lọc này" : "§e▶ [Click] để lọc đơn Thành công"));
 
-        // Slot 6: Bộ lọc Thất Bại
         Material redstone = VanillaItemRegistry.resolveMaterial("REDSTONE", "REDSTONE_BLOCK");
-        inventory.setItem(6, VanillaItemRegistry.createItem(redstone,
-                ("FAILED".equals(statusFilter) ? "§a§l▶ " : "§7") + "§c§l❌ Đơn Thất Bại (FAILED)",
+        inventory.setItem(7, VanillaItemRegistry.createItem(redstone,
+                ("FAILED".equals(statusFilter) ? "§a§l▶ " : "§7") + "§c§lĐơn Thất Bại (FAILED)",
                 "§7Lọc các đơn bị hủy, thẻ sai hoặc hết hạn giao dịch.",
                 "",
-                "FAILED".equals(statusFilter) ? "§a✔ Đang lọc theo trạng thái này" : "§e▶ [Click] để lọc đơn Thất bại"));
+                "FAILED".equals(statusFilter) ? "§a✔ Đang chọn bộ lọc này" : "§e▶ [Click] để lọc đơn Thất bại"));
 
-        // Truy vấn dữ liệu đơn thật
-        TransactionQueryResult result = TransactionQueryService.queryOrders(plugin, statusFilter, page, ORDER_SLOTS.length);
+        TransactionQueryResult result = TransactionQueryService.queryOrders(plugin, statusFilter, currentPage, ORDER_SLOTS.length);
+        this.currentPage = result.getCurrentPage();
+        this.totalPages = result.getTotalPages();
         List<UnifiedOrder> orders = result.getOrders();
 
         if (orders.isEmpty()) {
             Material barrier = VanillaItemRegistry.resolveMaterial("BARRIER", "GLASS");
             inventory.setItem(22, VanillaItemRegistry.createItem(barrier,
                     "§c§lKhông Có Đơn Nạp Nào",
-                    "§7Không tìm thấy giao dịch nào phù hợp với bộ lọc: §e" + statusFilter,
+                    "§7Không tìm thấy giao dịch phù hợp bộ lọc: §e" + statusFilter,
                     "",
-                    "§7Hãy thử chọn bộ lọc trạng thái khác ở phía trên."));
+                    "§7Hãy thử chọn bộ lọc khác ở hàng trên."));
         } else {
             for (int i = 0; i < orders.size() && i < ORDER_SLOTS.length; i++) {
                 int slot = ORDER_SLOTS[i];
@@ -98,13 +100,16 @@ public class SetupTransactionManagerGui implements InventoryHolder {
                 String statusTag;
                 if (order.getNormalizedStatus() == NormalizedStatus.SUCCESS) {
                     itemMat = VanillaItemRegistry.resolveMaterial("EMERALD", "LIME_WOOL", "PAPER");
-                    statusTag = "§a✅ THÀNH CÔNG";
+                    statusTag = "§aTHÀNH CÔNG";
                 } else if (order.getNormalizedStatus() == NormalizedStatus.FAILED) {
                     itemMat = VanillaItemRegistry.resolveMaterial("REDSTONE", "RED_WOOL", "PAPER");
-                    statusTag = "§c❌ THẤT BẠI";
-                } else {
+                    statusTag = "§cTHẤT BẠI";
+                } else if (order.isApprovable()) {
                     itemMat = VanillaItemRegistry.resolveMaterial("GOLD_INGOT", "YELLOW_WOOL", "PAPER");
-                    statusTag = "§e⏳ CHỜ DUYỆT";
+                    statusTag = "§eCHỜ DUYỆT THƯỞNG";
+                } else {
+                    itemMat = VanillaItemRegistry.resolveMaterial("CLOCK", "ORANGE_WOOL", "PAPER");
+                    statusTag = "§7ĐANG CHỜ THANH TOÁN / XỬ LÝ";
                 }
 
                 List<String> lore = new ArrayList<>();
@@ -115,8 +120,10 @@ public class SetupTransactionManagerGui implements InventoryHolder {
                 lore.add("§7Thời gian: §f" + order.getFormattedDate());
                 lore.add("§7Trạng thái: " + statusTag + " §8(" + order.getRawStatus() + ")");
                 lore.add("");
-                if (order.getNormalizedStatus() == NormalizedStatus.PENDING) {
-                    lore.add("§a▶ [Shift + Click] để DUYỆT ĐƠN thủ công");
+                if (order.isApprovable()) {
+                    lore.add("§a▶ [Shift + Click] để DUYỆT ĐƠN & PHÁT THƯỞNG");
+                } else if (order.getNormalizedStatus() == NormalizedStatus.PENDING) {
+                    lore.add("§7Đơn chưa nhận tiền / đang chờ cổng thẻ xác nhận.");
                 } else {
                     lore.add("§7Đơn này đã ở trạng thái cuối.");
                 }
@@ -127,32 +134,28 @@ public class SetupTransactionManagerGui implements InventoryHolder {
             }
         }
 
-        // Slot 45: Quay lại Hub chính
         Material door = VanillaItemRegistry.resolveMaterial("OAK_DOOR", "WOODEN_DOOR", "ARROW");
         inventory.setItem(45, VanillaItemRegistry.createItem(door, "§c§l◀ Quay Lại Menu Chính",
                 "§7Trở về Master Setup Hub."));
 
-        // Slot 47: Trang trước
-        if (result.getCurrentPage() > 0) {
+        if (currentPage > 0) {
             Material prev = VanillaItemRegistry.resolveMaterial("ARROW", "FEATHER");
             inventory.setItem(47, VanillaItemRegistry.createItem(prev,
-                    "§e§l◀ Trang Trước (" + result.getCurrentPage() + ")",
+                    "§e§l◀ Trang Trước (" + currentPage + ")",
                     "§7Quay về trang danh sách trước."));
         }
 
-        // Slot 49: Hiển thị thông tin trang
         Material paper = VanillaItemRegistry.resolveMaterial("PAPER", "MAP", "BOOK");
         inventory.setItem(49, VanillaItemRegistry.createItem(paper,
                 "§e§lThông Tin Danh Sách",
                 "§7Tổng số đơn: §f" + result.getTotalOrders(),
-                "§7Trang hiện tại: §a" + (result.getCurrentPage() + 1) + " / " + Math.max(1, result.getTotalPages()),
+                "§7Trang hiện tại: §a" + (currentPage + 1) + " / " + Math.max(1, totalPages),
                 "§7Bộ lọc: §b" + statusFilter));
 
-        // Slot 51: Trang sau
-        if (result.getCurrentPage() + 1 < result.getTotalPages()) {
+        if (hasNextPage()) {
             Material next = VanillaItemRegistry.resolveMaterial("ARROW", "FEATHER");
             inventory.setItem(51, VanillaItemRegistry.createItem(next,
-                    "§e§lTrang Sau (" + (result.getCurrentPage() + 2) + ") ▶",
+                    "§e§lTrang Sau (" + (currentPage + 2) + ") ▶",
                     "§7Xem các đơn ở trang kế tiếp."));
         }
     }
@@ -166,11 +169,17 @@ public class SetupTransactionManagerGui implements InventoryHolder {
     }
 
     public int getPage() {
-        return page;
+        return currentPage;
+    }
+
+    public boolean hasNextPage() {
+        return currentPage + 1 < totalPages;
     }
 
     public void open(Player player) {
-        if (player != null) player.openInventory(this.inventory);
+        if (player != null) {
+            player.openInventory(this.inventory);
+        }
     }
 
     @Override

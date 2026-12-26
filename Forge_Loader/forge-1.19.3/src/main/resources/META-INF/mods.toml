@@ -5,9 +5,9 @@ license="MIT"
 [[mods]]
 modId="paybot"
 version="${version}"
-displayName="PayBot"
+displayName="Paybot"
 authors="TheRealShiroz"
-description="PayBot Mod Multi-Loader - Payment and Bank QR code integration for Minecraft."
+description="Paybot Multi-Loader - Payment and Bank QR code integration for Minecraft."
 
 [[dependencies.paybot]]
 modId="forge"
@@ -23,4 +23,11 @@ mandatory=true
 # Bản 1.20.2+ dùng module forge-modern riêng (tên Mojang trực tiếp, kiến trúc khác).
 versionRange="[1.19.3]"
 ordering="NONE"
+side="BOTH"
+
+[[dependencies.paybot]]
+modId="architectury"
+mandatory=false
+versionRange="[1.0.0,)"
+ordering="AFTER"
 side="BOTH"

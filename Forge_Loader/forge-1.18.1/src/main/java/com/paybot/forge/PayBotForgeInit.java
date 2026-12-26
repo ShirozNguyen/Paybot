@@ -7,6 +7,7 @@ import net.minecraftforge.fml.common.Mod;
 public class PayBotForgeInit {
     public PayBotForgeInit() {
         ForgeDependencyValidator.validate();
+        com.paybot.arch.ArchitecturyPlatformBridge.initialize("forge");
         PayBotMod.init();
         com.paybot.telemetry.ForgeFastStatsIntegration.initialize();
     }

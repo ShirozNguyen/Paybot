@@ -7,6 +7,7 @@ import net.neoforged.fml.common.Mod;
 public class PayBotForgeInit {
     public PayBotForgeInit() {
         ForgeDependencyValidator.validate();
+        com.paybot.arch.ArchitecturyPlatformBridge.initialize("neoforge");
         PayBotMod.init();
         com.paybot.telemetry.NeoForgeFastStatsIntegration.initialize();
     }

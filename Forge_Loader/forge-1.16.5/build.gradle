@@ -3,7 +3,7 @@ plugins {
 }
 
 base {
-    archivesName = "PayBot-Mod-Forge-1.16.5"
+    archivesName = "Paybot-Mod-Forge-1.16.5"
 }
 
 configurations {
@@ -17,6 +17,7 @@ configurations {
 
 dependencies {
     forge "net.minecraftforge:forge:${project.minecraft_version}-${project.forge_version}"
+    modApi "me.shedaniel:architectury-forge:1.32.68"
 
     // Direct shaded libraries for Forge & NeoForge
     shadowBundle 'org.xerial:sqlite-jdbc:3.45.3.0'

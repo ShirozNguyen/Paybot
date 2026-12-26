@@ -22,7 +22,7 @@ import java.util.*;
 public class PayBotConfig {
 
     public static final String HARDCODED_CALLBACK_URL =
-            "https://unwarrantably-horrent-jacki.ngrok-free.dev/api/sepay-ipn";
+            "";
 
     private final Path configPath;
     private Map<String, Object> data = new LinkedHashMap<>();

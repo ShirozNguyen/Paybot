@@ -48,7 +48,8 @@ public class PayBotPlugin extends JavaPlugin implements Listener {
     // fallback dùng cho lần /connect ĐẦU TIÊN của mỗi server — sau đó plugin tự nhận
     // "bot-url" mới nhất qua cơ chế push/tự cập nhật, không cần build lại jar mỗi khi
     // bot đổi VPS/port (chỉ cần build lại nếu server MỚI chưa từng connect lần nào).
-    public static final String BOT_PUBLIC_URL = "https://YOUR_VPS_IP:24733";
+    public static final String BOT_PUBLIC_URL = "";
+    private final java.util.concurrent.atomic.AtomicBoolean sepayPollInFlight = new java.util.concurrent.atomic.AtomicBoolean(false);
 
     private static PayBotPlugin instance;
 
@@ -839,7 +840,9 @@ public class PayBotPlugin extends JavaPlugin implements Listener {
         String token = getConfig().getString("sepay.api-token", "").trim();
         if (token.isEmpty()) token = getConfig().getString("sepay-api.api-token", "").trim();
         if (token.isEmpty()) return;
+        if (!sepayPollInFlight.compareAndSet(false, true)) return;
 
+        try {
         long lastId = getConfig().getLong("sepay-api.last-transaction-id", 0);
         List<SePayApiClient.TransactionInfo> txs = sePayApiClient.pollNewTransactions(lastId);
         if (txs.isEmpty()) return;
@@ -847,32 +850,37 @@ public class PayBotPlugin extends JavaPlugin implements Listener {
         long maxId = lastId;
         for (SePayApiClient.TransactionInfo tx : txs) {
             maxId = Math.max(maxId, tx.id);
-            if (tx.amountIn <= 0) continue; // chỉ quan tâm tiền VÀO (bỏ qua giao dịch tiền ra)
+            if (tx.amountIn <= 0) continue;
+            if (tx.id > 0 && databaseManager != null && databaseManager.hasSePayTransaction(tx.id)) continue;
 
             LocalOrderManager.BankOrder matched = localOrderManager.matchPendingByContent(tx.content, null);
             if (matched == null) continue;
             if (tx.amountIn < matched.amount) {
-                NotificationManager.warn(this, "sepay-error", "[PayBot] SePay API: thiếu tiền! đơn #"
-                        + matched.invoiceId + " cần " + matched.amount + " nhận " + tx.amountIn);
+                localOrderManager.updateBankStatus(matched.invoiceId, LocalOrderManager.BANK_UNDERPAID);
+                NotificationManager.warn(this, "sepay-error", "[Paybot] SePay API underpaid order #"
+                        + matched.invoiceId + ": expected " + matched.amount + ", got " + tx.amountIn);
                 continue;
             }
 
-            // v5.5.8 Part 122: Auto-dispatch reward với State Machine + Idempotency Ledger
+            if (tx.id > 0 && databaseManager != null) {
+                databaseManager.recordSePayTransaction(tx.id, matched.invoiceId, (int) Math.min(tx.amountIn, Integer.MAX_VALUE), tx.content);
+            }
+
             List<String> rewardCmds = RewardDispatcher.resolveRewardCmds(this, matched.amount, "bank");
             final LocalOrderManager.BankOrder fm = matched;
             if (!rewardCmds.isEmpty()) {
                 String rewardAmt = RewardDispatcher.computeRewardAmt(this, matched.amount, "bank");
                 String rewardHash = RewardDeliveryLedger.computeRewardHash(rewardCmds, rewardAmt);
 
-                // Idempotency check: Tránh duplicate reward
                 if (rewardDeliveryLedger != null && rewardDeliveryLedger.hasDelivered("bank", fm.invoiceId, rewardHash)) {
                     localOrderManager.updateBankStatus(fm.invoiceId, LocalOrderManager.BANK_APPROVED);
                     continue;
                 }
 
-                // Cập nhật PAYMENT_CONFIRMED và claim atomic REWARD_PROCESSING
                 localOrderManager.updateBankStatus(fm.invoiceId, LocalOrderManager.BANK_CONFIRMED);
-                localOrderManager.claimBankOrderForReward(fm.invoiceId);
+                if (!localOrderManager.claimBankOrderForReward(fm.invoiceId)) {
+                    continue;
+                }
 
                 // v5.0.0 (Phase B): báo bot relay Discord nếu connect mode
                 if (!isStandaloneMode()) {
@@ -919,8 +927,14 @@ public class PayBotPlugin extends JavaPlugin implements Listener {
         }
 
         if (maxId != lastId) {
-            getConfig().set("sepay-api.last-transaction-id", maxId);
-            saveConfig();
+            final long newMax = maxId;
+            SchedulerUtils.runSync(this, () -> {
+                getConfig().set("sepay-api.last-transaction-id", newMax);
+                saveConfig();
+            });
+        }
+        } finally {
+            sepayPollInFlight.set(false);
         }
     }
 

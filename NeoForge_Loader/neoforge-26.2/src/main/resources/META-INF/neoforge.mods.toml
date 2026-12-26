@@ -5,9 +5,9 @@ license="MIT"
 [[mods]]
 modId="paybot"
 version="${version}"
-displayName="PayBot"
+displayName="Paybot"
 authors="TheRealShiroz"
-description="PayBot Mod Multi-Loader - Payment and Bank QR code integration for Minecraft."
+description="Paybot Multi-Loader - Payment and Bank QR code integration for Minecraft."
 
 [[dependencies.paybot]]
 modId="neoforge"
@@ -26,4 +26,11 @@ mandatory=true
 # 22/8/2026) — cùng lý do chọn patch cụ thể như fabric-26.1 (xem LOG.md Part 48).
 versionRange="[26.2]"
 ordering="NONE"
+side="BOTH"
+
+[[dependencies.paybot]]
+modId="architectury"
+type="optional"
+versionRange="[1.0.0,)"
+ordering="AFTER"
 side="BOTH"

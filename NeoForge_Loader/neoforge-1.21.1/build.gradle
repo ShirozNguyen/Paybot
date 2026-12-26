@@ -16,7 +16,7 @@ plugins {
 }
 
 base {
-    archivesName = "PayBot-Mod-NeoForge-1.21.1"
+    archivesName = "Paybot-Mod-NeoForge-1.21.1"
 }
 
 configurations {
@@ -30,6 +30,7 @@ configurations {
 
 dependencies {
     neoForge "net.neoforged:neoforge:${project.neoforge_version}"
+    modApi "dev.architectury:architectury-neoforge:13.0.12"
 
     // Cùng danh sách thư viện shade như forge-legacy/forge-modern (đảm bảo nhất quán)
     shadowBundle 'org.xerial:sqlite-jdbc:3.45.3.0'
