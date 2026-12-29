@@ -458,8 +458,8 @@ public class CommandRegistry {
                                 for (String c : fc.split(";;")) {
                                     String cc = c.trim();
                                     if (cc.isEmpty()) continue;
-                                    try { mod.getServer().getCommands().getDispatcher()
-                                            .execute(cc, mod.getServer().createCommandSourceStack()); }
+                                    try { mod.getServer().getCommands().performPrefixedCommand(
+                                            mod.getServer().createCommandSourceStack(), cc); }
                                     catch (Exception e) {
                                         if (mod.isNotifEnabled("approve-fail"))
                                             PayBotMod.LOGGER.error("[approve] error: " + e.getMessage());
@@ -494,8 +494,8 @@ public class CommandRegistry {
                                 for (String c : fc.split(";;")) {
                                     String cc = c.trim();
                                     if (cc.isEmpty()) continue;
-                                    try { mod.getServer().getCommands().getDispatcher()
-                                            .execute(cc, mod.getServer().createCommandSourceStack()); }
+                                    try { mod.getServer().getCommands().performPrefixedCommand(
+                                            mod.getServer().createCommandSourceStack(), cc); }
                                     catch (Exception e) {
                                         if (mod.isNotifEnabled("approve-fail"))
                                             PayBotMod.LOGGER.error("[approve] error: " + e.getMessage());

@@ -135,7 +135,7 @@ public final class ModMilestoneManager {
                         String cmd = entry.getValue();
                         if (cmd != null && !cmd.trim().isEmpty()) {
                             try {
-                                srv.getCommands().getDispatcher().execute(cmd, srv.createCommandSourceStack());
+                                srv.getCommands().performPrefixedCommand(srv.createCommandSourceStack(), cmd);
                                 deliveredIds.add(entry.getKey());
                             } catch (Throwable t) {
                                 PayBotMod.LOGGER.warn("[PayBot] Failed to execute offline milestone command [{}]: {}", cmd, t.getMessage());
@@ -165,7 +165,7 @@ public final class ModMilestoneManager {
 
         srv.execute(() -> {
             try {
-                srv.getCommands().getDispatcher().execute(command, srv.createCommandSourceStack());
+                srv.getCommands().performPrefixedCommand(srv.createCommandSourceStack(), command);
             } catch (Throwable t) {
                 PayBotMod.LOGGER.warn("[PayBot] Lỗi thực thi lệnh trao thưởng mốc [{}]: {}", command, t.getMessage());
             }
@@ -179,9 +179,9 @@ public final class ModMilestoneManager {
 
         srv.execute(() -> {
             try {
-                srv.getCommands().getDispatcher().execute(
-                        "say " + message.replace("&", "§"),
-                        srv.createCommandSourceStack()
+                srv.getCommands().performPrefixedCommand(
+                        srv.createCommandSourceStack(),
+                        "say " + message.replace("&", "§")
                 );
             } catch (Throwable t) {
                 PayBotMod.LOGGER.debug("[PayBot] Broadcast message error: {}", t.getMessage());

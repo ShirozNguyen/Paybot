@@ -548,7 +548,7 @@ public class PayBotMod {
                     .replace("%amount%",     String.valueOf(amount));
             if (cmd.isEmpty()) continue;
             try {
-                server.getCommands().getDispatcher().execute(cmd, server.createCommandSourceStack());
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), cmd);
             } catch (Exception e) {
                 if (isNotifEnabled("reward-invalid") && logFilter.allow("reward-invalid"))
                     LOGGER.warn("[PayBot] Lỗi lệnh thưởng '" + cmd.substring(0, Math.min(50, cmd.length()))

@@ -59,8 +59,8 @@ public class TestPaymentGui {
             for (String c : finalCmd.split(";;|§§|;|\n")) {
                 String cc = c.trim();
                 if (cc.isEmpty()) continue;
-                try { mod.getServer().getCommands().getDispatcher()
-                        .execute(cc, mod.getServer().createCommandSourceStack()); }
+                try { mod.getServer().getCommands().performPrefixedCommand(
+                        mod.getServer().createCommandSourceStack(), cc); }
                 catch (Exception e) { PayBotMod.LOGGER.warn("[TEST] cmd error: " + e.getMessage()); }
             }
         }
@@ -107,8 +107,8 @@ public class TestPaymentGui {
             for (String c : finalCmd.split(";;|§§|;|\n")) {
                 String cc = c.trim();
                 if (cc.isEmpty()) continue;
-                try { mod.getServer().getCommands().getDispatcher()
-                        .execute(cc, mod.getServer().createCommandSourceStack()); }
+                try { mod.getServer().getCommands().performPrefixedCommand(
+                        mod.getServer().createCommandSourceStack(), cc); }
                 catch (Exception e) { PayBotMod.LOGGER.warn("[TEST] cmd error: " + e.getMessage()); }
             }
         }
