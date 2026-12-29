@@ -93,8 +93,8 @@ public class PayBotPlugin extends JavaPlugin implements Listener {
     private SchedulerUtils.WrappedTask standaloneBankExpireTask;
     private SchedulerUtils.WrappedTask standaloneBankPollTask;
     private SchedulerUtils.WrappedTask sePayApiPollTask; // v5.0.0 Phase B
-    private SchedulerUtils.WrappedTask configWatcherTask; // v5.0.3 [Part 18]: auto-reload config.yml mỗi 10s
-    private long configLastModified = 0L;
+    private SchedulerUtils.WrappedTask configWatcherTask;
+    private volatile long configLastModified = 0L;
 
     @Override
     public void onEnable() {
@@ -124,6 +124,8 @@ public class PayBotPlugin extends JavaPlugin implements Listener {
                     + syncResult[0] + " key mới, -" + syncResult[1] + " key thừa).");
         }
         migrateConfig(); // tự bổ sung/chuyển đổi cờ config động, giữ nguyên giá trị admin đã chỉnh
+        com.paybot.commands.DynamicPaymentCommandRegistry.getInstance().init(this);
+        com.paybot.managers.PlayerCooldownManager.getInstance().loadFromConfig(getConfig());
         // v5.5.5: đọc debug-mode NGAY sau khi config sẵn sàng, để mọi bước enable còn lại
         // (kể cả các bước có thể lỗi sớm) đã có thể log chi tiết nếu debug-mode=true.
         com.paybot.utils.PayBotDebug.setEnabled(this, getConfig().getBoolean("debug-mode", false));
@@ -428,23 +430,55 @@ public class PayBotPlugin extends JavaPlugin implements Listener {
      * v5.4.6 — Áp dụng (Apply) toàn bộ giá trị cấu hình vừa reload từ config.yml vào Runtime Managers ngay lập tức.
      */
     public void applyReloadedConfig() {
-        reloadConfig();
+        synchronized (com.paybot.core.config.CommentPreservingYamlWriter.getFileLock()) {
+            reloadConfig();
+        }
         com.paybot.utils.PayBotDebug.setEnabled(this, getConfig().getBoolean("debug-mode", false));
+        com.paybot.commands.DynamicPaymentCommandRegistry.getInstance().init(this);
+        com.paybot.managers.PlayerCooldownManager.getInstance().loadFromConfig(getConfig());
         if (sePayApiClient != null) {
             sePayApiClient.resetAuthFailures();
         }
+        restartSePayPollTask();
         com.paybot.managers.TransferContentGenerator.validateConfig(this);
         String guildId  = getConfig().getString("guild-id",  "");
         String serverId = getConfig().getString("server-id", "");
-        // [DEAD CODE — Bot-connected mode đã tắt] Cùng lý do như trong onEnable(): thêm
-        // !isStandaloneMode() để không chạy nhầm cho server còn giữ guild-id cũ từ trước.
         if (!isStandaloneMode() && guildId != null && !guildId.isEmpty() && serverId != null && !serverId.isEmpty()) {
             com.paybot.utils.SchedulerUtils.runAsync(this, () -> botHttpClient.fetchAndApplyConfig());
         }
 
-        // v6.0.0 Part 144: Reload cả file milestones.yml
         if (com.paybot.milestone.MilestoneManager.getInstance() != null) {
             com.paybot.milestone.MilestoneManager.getInstance().reload();
+        }
+    }
+
+    public synchronized void restartSePayPollTask() {
+        cancelTask(sePayApiPollTask);
+        long pollSec = getConfig().getLong("sepay.poll-interval-seconds",
+                getConfig().getLong("sepay-api.poll-interval-seconds", 10L));
+        long pollPeriodTicks = Math.max(5L, pollSec) * 20L;
+        sePayApiPollTask = SchedulerUtils.runAsyncTimer(this,
+                this::pollSePayApiTransactions, 100L, pollPeriodTicks);
+    }
+
+    @Override
+    public void saveConfig() {
+        synchronized (com.paybot.core.config.CommentPreservingYamlWriter.getFileLock()) {
+            super.saveConfig();
+            markConfigWritten(new File(getDataFolder(), "config.yml"));
+        }
+    }
+
+    public void markConfigWritten(File file) {
+        if (file == null) return;
+        File cfgFile = new File(getDataFolder(), "config.yml");
+        if (cfgFile.getName().equalsIgnoreCase(file.getName())
+                && file.getParentFile() != null
+                && file.getParentFile().equals(getDataFolder())) {
+            long mtime = file.lastModified();
+            if (mtime > 0L) {
+                this.configLastModified = mtime;
+            }
         }
     }
 
@@ -523,9 +557,7 @@ public class PayBotPlugin extends JavaPlugin implements Listener {
         SchedulerUtils.runAsyncTimer(this,
                 this::checkPendingRewardsFromBot, 200L, 200L);
 
-        long pollPeriodTicks = Math.max(5, getConfig().getLong("sepay-api.poll-interval-seconds", 10)) * 20L;
-        sePayApiPollTask = SchedulerUtils.runAsyncTimer(this,
-                this::pollSePayApiTransactions, 100L, pollPeriodTicks);
+        restartSePayPollTask();
 
         // v5.0.3 [Part 18]: watcher tự phát hiện config.yml thay đổi (do push từ bot,
         // do admin tự sửa tay, hay do upgrade version) → tự reload + tự thêm key/comment
@@ -535,16 +567,28 @@ public class PayBotPlugin extends JavaPlugin implements Listener {
             File cfgFile = new File(getDataFolder(), "config.yml");
             configLastModified = cfgFile.lastModified();
             configWatcherTask = SchedulerUtils.runAsyncTimer(this, () -> {
-                long mtime = cfgFile.lastModified();
-                if (mtime == configLastModified) return; // chưa đổi gì, khỏi làm gì cả
-                int[] result = SmartConfigMerger.sync(this, cfgFile);
-                configLastModified = cfgFile.lastModified();
-                reloadConfig();
-                applyReloadedConfig();
-                getLogger().info("[PayBot] 🔄 Config trên đĩa đã thay đổi — tự động reload và áp dụng thành công. "
-                        + "(+" + result[0] + " key mới, -" + result[1] + " key thừa) "
-                        + "[PayBot v" + getDescription().getVersion() + "]");
-            }, 200L, 200L); // 200 tick = 10 giây
+                int added;
+                int removed;
+                synchronized (com.paybot.core.config.CommentPreservingYamlWriter.getFileLock()) {
+                    long mtime = cfgFile.lastModified();
+                    if (mtime == 0L || mtime == configLastModified) return;
+                    int[] result = SmartConfigMerger.sync(this, cfgFile);
+                    added = result[0];
+                    removed = result[1];
+                    configLastModified = cfgFile.lastModified();
+                }
+                final int finalAdded = added;
+                final int finalRemoved = removed;
+                SchedulerUtils.runSync(this, () -> {
+                    synchronized (com.paybot.core.config.CommentPreservingYamlWriter.getFileLock()) {
+                        applyReloadedConfig();
+                        configLastModified = cfgFile.lastModified();
+                    }
+                    getLogger().info("[Paybot] External config.yml change detected — reloaded and applied. "
+                            + "(+" + finalAdded + " new keys, -" + finalRemoved + " obsolete keys) "
+                            + "[Paybot v" + getDescription().getVersion() + "]");
+                });
+            }, 200L, 200L);
         }
 
         // v5.0.0: BỎ task lặp định kỳ tự nhắc lại reward đang chờ (cũ: cứ 5 phút lại nhắn
@@ -929,8 +973,9 @@ public class PayBotPlugin extends JavaPlugin implements Listener {
         if (maxId != lastId) {
             final long newMax = maxId;
             SchedulerUtils.runSync(this, () -> {
+                File cfgFile = new File(getDataFolder(), "config.yml");
+                com.paybot.gui.setup.CommentPreservingConfigWriter.updateKey(cfgFile, "sepay-api.last-transaction-id", newMax);
                 getConfig().set("sepay-api.last-transaction-id", newMax);
-                saveConfig();
             });
         }
         } finally {
@@ -1126,8 +1171,9 @@ public class PayBotPlugin extends JavaPlugin implements Listener {
         String serverId = getConfig().getString("server-id", "").trim();
         if (serverId.isEmpty()) {
             serverId = UUID.randomUUID().toString();
+            File cfgFile = new File(getDataFolder(), "config.yml");
+            com.paybot.gui.setup.CommentPreservingConfigWriter.updateKey(cfgFile, "server-id", serverId);
             getConfig().set("server-id", serverId);
-            saveConfig();
             getLogger().info("[PayBot] Auto-generated server-id: " + serverId);
         }
     }
@@ -1392,8 +1438,9 @@ public class PayBotPlugin extends JavaPlugin implements Listener {
             int port = getConfig().getInt("plugin-port", 25580);
             final String finalUrl = "http://" + ip + ":" + port;
             SchedulerUtils.runSync(this, () -> {
+                File cfgFile = new File(getDataFolder(), "config.yml");
+                com.paybot.gui.setup.CommentPreservingConfigWriter.updateKey(cfgFile, "plugin-callback-url", finalUrl);
                 getConfig().set("plugin-callback-url", finalUrl);
-                saveConfig();
                 getLogger().info("[PayBot] ✓ Tự dò IP thật — plugin-callback-url: " + finalUrl);
             });
         } catch (Exception ignored) {

@@ -112,3 +112,11 @@ jar {
 tasks.named("assemble") {
     dependsOn jar
 }
+
+sourceSets {
+    main {
+        java {
+            srcDir file("${projectDir}/../../paybot-core/src/main/java")
+        }
+    }
+}

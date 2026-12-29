@@ -3,6 +3,7 @@ package com.paybot.gui.setup;
 import com.paybot.PayBotPlugin;
 import com.paybot.commands.DynamicPaymentCommandRegistry;
 import com.paybot.compat.SafeItemFallbackResolver;
+import com.paybot.core.config.ConfigValueResolver;
 import com.paybot.managers.PlayerCooldownManager;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -40,19 +41,26 @@ public class SetupMainHubGui implements InventoryHolder {
 
         boolean bankOn = DynamicPaymentCommandRegistry.getInstance().isBankEnabled();
         boolean cardOn = DynamicPaymentCommandRegistry.getInstance().isCardEnabled();
-        String prefix = plugin.getConfig().getString("sepay.prefix",
-                plugin.getConfig().getString("transfer-content.prefix", "NAP"));
+        String prefix = ConfigValueResolver.firstNonBlank("NAP",
+                plugin.getConfig().getString("sepay.prefix", ""),
+                plugin.getConfig().getString("transfer-content.prefix", ""));
         int pollSec = plugin.getConfig().getInt("sepay.poll-interval-seconds",
                 plugin.getConfig().getInt("sepay-api.poll-interval-seconds", 10));
-        String cardSite = plugin.getConfig().getString("card.partner-url",
-                plugin.getConfig().getString("card-api.site", "thesieure.com"));
-        String partnerId = plugin.getConfig().getString("card.partner-id",
-                plugin.getConfig().getString("card-api.partner-id", "(Chưa đặt)"));
-        if (partnerId.isEmpty()) partnerId = "(Chưa đặt)";
+        String cardSite = ConfigValueResolver.resolveCardSite(
+                plugin.getConfig().getString("card.site", ""),
+                plugin.getConfig().getString("card.partner-url", ""),
+                plugin.getConfig().getString("card-api.site", ""),
+                "thesieure.com");
+        String partnerId = ConfigValueResolver.firstNonBlank(ConfigValueResolver.UNSET_LABEL,
+                ConfigValueResolver.resolveCardPartnerId(
+                        plugin.getConfig().getString("card.partner-id", ""),
+                        plugin.getConfig().getString("card-api.partner-id", ""),
+                        ""));
         String dbType = plugin.getConfig().getString("database-type", "SQLite");
         int cdQr = PlayerCooldownManager.getInstance().getQrMapSeconds();
         int cdCard = PlayerCooldownManager.getInstance().getCardSubmitSeconds();
-        boolean msEnabled = plugin.getConfig().getBoolean("milestones.enabled", false);
+        boolean msEnabled = com.paybot.milestone.MilestoneManager.getInstance() != null
+                && com.paybot.milestone.MilestoneManager.getInstance().getConfig().isEnabled();
         boolean discordOn = plugin.getConfig().getBoolean("discord.enabled", false);
 
         // Row 2: Payment gateways, rewards, milestones

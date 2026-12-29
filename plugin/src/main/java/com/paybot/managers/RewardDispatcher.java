@@ -175,10 +175,22 @@ public final class RewardDispatcher {
         return cmd;
     }
 
-    /** Tính số lượng thưởng hiển thị cho 1 mệnh giá. */
+    /** Tính số lượng thưởng hiển thị/thực thi cho 1 mệnh giá, áp dụng reward-multiplier nếu có. */
     public static String computeRewardAmt(PayBotPlugin plugin, int amount, String type) {
         String section = "bank".equalsIgnoreCase(type) ? "denom-rewards-bank" : "denom-rewards-card";
-        return plugin.getConfig().getString(section + "." + amount + ".amt", String.valueOf(amount)).trim();
+        String baseStr = com.paybot.core.config.ConfigValueResolver.firstNonBlank(
+                String.valueOf(amount),
+                plugin.getConfig().getString(section + "." + amount + ".amt", ""));
+        double mult = plugin.getConfig().getDouble("reward-multiplier", 1.0);
+        if (mult > 0.0 && Math.abs(mult - 1.0) > 0.001) {
+            try {
+                double baseNum = Double.parseDouble(baseStr);
+                long scaled = Math.max(1L, Math.round(baseNum * mult));
+                return String.valueOf(scaled);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return baseStr;
     }
 
     // ─── Multi-command entry points ───────────────────────────────────────────

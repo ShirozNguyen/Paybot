@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "paybot",
+  "version": "${version}",
+  "name": "Paybot",
+  "description": "Paybot Multi-Loader - Payment and Bank QR code integration for Minecraft.",
+  "authors": [
+    "TheRealShiroz"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.paybot.fabric.PayBotFabricInit"
+    ]
+  },
+  "suggests": {
+    "architectury": ">=1.0.0"
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "=26.4"
+  }
+}

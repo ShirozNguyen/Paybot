@@ -81,7 +81,11 @@ public class DatabaseManager {
             String rawHost = cfg != null ? sanitizeConfigValue(cfg.getString("mysql.host", "localhost")) : "localhost";
             int port = cfg != null ? cfg.getInt("mysql.port", 3306) : 3306;
             String db = cfg != null ? sanitizeConfigValue(cfg.getString("mysql.database", "paybot")) : "paybot";
-            String user = cfg != null ? sanitizeConfigValue(cfg.getString("mysql.username", "root")) : "root";
+            String user = cfg != null ? sanitizeConfigValue(cfg.getString("mysql.username", "")) : "";
+            if (user.isEmpty() && cfg != null) {
+                user = sanitizeConfigValue(cfg.getString("mysql.user", "root"));
+            }
+            if (user.isEmpty()) user = "root";
             String pass = cfg != null ? sanitizeConfigValue(cfg.getString("mysql.password", "")) : "";
             boolean useSSL = cfg != null && (cfg.getBoolean("mysql.useSSL", false) || cfg.getBoolean("mysql.use-ssl", false));
 
@@ -218,6 +222,9 @@ public class DatabaseManager {
                 bankConn   = DriverManager.getConnection("jdbc:sqlite:" + bankDbFile.getAbsolutePath());
                 cardConn   = DriverManager.getConnection("jdbc:sqlite:" + cardDbFile.getAbsolutePath());
                 rewardConn = DriverManager.getConnection("jdbc:sqlite:" + rewardDbFile.getAbsolutePath());
+                configureSqliteConnection(bankConn);
+                configureSqliteConnection(cardConn);
+                configureSqliteConnection(rewardConn);
                 
                 createSQLiteTables();
                 PayBotMod.LOGGER.info("[PayBot] Káº¿t ná»‘i SQLite thÃ nh cÃ´ng!");
@@ -244,6 +251,17 @@ public class DatabaseManager {
         if (rewardConn != null) {
             try { rewardConn.close(); } catch (SQLException ignored) {}
             rewardConn = null;
+        }
+    }
+
+    private void configureSqliteConnection(Connection connection) {
+        if (connection == null) return;
+        try (Statement st = connection.createStatement()) {
+            st.execute("PRAGMA journal_mode=WAL;");
+            st.execute("PRAGMA synchronous=NORMAL;");
+            st.execute("PRAGMA busy_timeout=5000;");
+        } catch (SQLException e) {
+            PayBotMod.LOGGER.warn("[PayBot] Failed to apply SQLite WAL/busy_timeout pragmas: {}", e.getMessage());
         }
     }
 

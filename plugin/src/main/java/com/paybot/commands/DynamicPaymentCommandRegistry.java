@@ -1,10 +1,12 @@
 package com.paybot.commands;
 
 import com.paybot.PayBotPlugin;
+import org.bukkit.configuration.file.FileConfiguration;
 
 /**
- * DynamicPaymentCommandRegistry — Quản lý bật/tắt động trong runtime O(1) của các lệnh thanh toán /napbank và /napthe.
- * Tuân thủ Quy tắc 17: Tách biệt hoàn toàn chức năng điều phối trạng thái lệnh thành 1 class đơn nhiệm độc lập.
+ * Manages O(1) runtime enable/disable state for bank and card payment commands.
+ *
+ * @version 2.1.0
  */
 public final class DynamicPaymentCommandRegistry {
 
@@ -13,7 +15,8 @@ public final class DynamicPaymentCommandRegistry {
     private volatile boolean bankEnabled = true;
     private volatile boolean cardEnabled = true;
 
-    private DynamicPaymentCommandRegistry() {}
+    private DynamicPaymentCommandRegistry() {
+    }
 
     public static DynamicPaymentCommandRegistry getInstance() {
         return INSTANCE;
@@ -21,8 +24,15 @@ public final class DynamicPaymentCommandRegistry {
 
     public void init(PayBotPlugin plugin) {
         if (plugin != null && plugin.getConfig() != null) {
-            this.bankEnabled = plugin.getConfig().getBoolean("sepay.enabled", true);
-            this.cardEnabled = plugin.getConfig().getBoolean("card.enabled", true);
+            FileConfiguration cfg = plugin.getConfig();
+            boolean sepayFlag = cfg.contains("features.sepay-enabled")
+                    ? cfg.getBoolean("features.sepay-enabled", true)
+                    : cfg.getBoolean("sepay.enabled", true);
+            boolean cardFlag = cfg.contains("features.card-enabled")
+                    ? cfg.getBoolean("features.card-enabled", true)
+                    : cfg.getBoolean("card.enabled", true);
+            this.bankEnabled = sepayFlag && cfg.getBoolean("sepay.enabled", true);
+            this.cardEnabled = cardFlag && cfg.getBoolean("card.enabled", true);
         }
     }
 

@@ -48,12 +48,23 @@ public class SetupRewardCommandGui implements InventoryHolder {
         }
 
         String fallbackKey = isCardTab ? "reward-command-card" : "reward-command-bank";
-        String fallbackCmd = plugin.getConfig().getString(fallbackKey, "eco give {player} {amount}");
+        String fallbackCmd = com.paybot.core.config.ConfigValueResolver.firstNonBlank(
+                "(Chưa đặt)",
+                plugin.getConfig().getString(fallbackKey, ""),
+                plugin.getConfig().getString("reward-command", ""));
         double multiplier = plugin.getConfig().getDouble("reward-multiplier", 1.0);
-        boolean firework = plugin.getConfig().getBoolean("effects.firework", true);
-        boolean sound = plugin.getConfig().getBoolean("effects.sound", true);
-        boolean notif = plugin.getConfig().getBoolean("effects.notification", true);
-        String soundName = plugin.getConfig().getString("effects.sound-name", "ui.toast.challenge_complete");
+        boolean firework = plugin.getConfig().contains("effects.firework")
+                ? plugin.getConfig().getBoolean("effects.firework", true)
+                : plugin.getConfig().getBoolean("Reward_Firework", true);
+        boolean sound = plugin.getConfig().contains("effects.sound")
+                ? plugin.getConfig().getBoolean("effects.sound", true)
+                : plugin.getConfig().getBoolean("Reward_Sound", true);
+        boolean notif = plugin.getConfig().contains("effects.notification")
+                ? plugin.getConfig().getBoolean("effects.notification", true)
+                : plugin.getConfig().getBoolean("Reward_Notification", true);
+        String soundName = com.paybot.core.config.ConfigValueResolver.firstNonBlank(
+                "ui.toast.challenge_complete",
+                plugin.getConfig().getString("effects.sound-name", ""));
 
         // ── HÀNG 1: TABS & TỔNG QUAN ──────────────────────────────────────────────
         // Slot 1: Tab Bank
@@ -103,7 +114,9 @@ public class SetupRewardCommandGui implements InventoryHolder {
         for (int i = 0; i < denomValues.length; i++) {
             int val = denomValues[i];
             String valKey = String.valueOf(val);
-            String customCmd = plugin.getConfig().getString(section + "." + valKey + ".cmd", fallbackCmd);
+            String customCmd = com.paybot.core.config.ConfigValueResolver.firstNonBlank(
+                    fallbackCmd,
+                    plugin.getConfig().getString(section + "." + valKey + ".cmd", ""));
             String itemType = denomItems[i];
 
             inventory.setItem(denomSlots[i], createGuiItem(itemType, "diamond", "gold_ingot",

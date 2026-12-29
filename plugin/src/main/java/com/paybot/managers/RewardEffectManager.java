@@ -39,20 +39,41 @@ public class RewardEffectManager {
      */
     public static void trigger(PayBotPlugin plugin, Player player, int amount) {
         if (player == null || !player.isOnline()) return;
-        boolean firework     = plugin.getConfig().getBoolean("Reward_Firework",     true);
-        boolean sound        = plugin.getConfig().getBoolean("Reward_Sound",        true);
-        boolean notification = plugin.getConfig().getBoolean("Reward_Notification", true);
+        boolean firework = plugin.getConfig().contains("effects.firework")
+                ? plugin.getConfig().getBoolean("effects.firework", true)
+                : plugin.getConfig().getBoolean("Reward_Firework", true);
+        boolean sound = plugin.getConfig().contains("effects.sound")
+                ? plugin.getConfig().getBoolean("effects.sound", true)
+                : plugin.getConfig().getBoolean("Reward_Sound", true);
+        boolean notification = plugin.getConfig().contains("effects.notification")
+                ? plugin.getConfig().getBoolean("effects.notification", true)
+                : plugin.getConfig().getBoolean("Reward_Notification", true);
 
         if (notification) {
-            // Action bar — chỉ player nhìn thấy
+            String customMsg = com.paybot.core.config.ConfigValueResolver.firstNonBlank(
+                    "", plugin.getConfig().getString("effects.notification-message", ""));
+            if (!customMsg.isEmpty()) {
+                String formatted = customMsg
+                        .replace("{player}", player.getName())
+                        .replace("[playername]", player.getName())
+                        .replace("{amount}", formatVnd(amount))
+                        .replace("[amount]", formatVnd(amount));
+                player.sendMessage(com.paybot.utils.ColorGradientUtil.colorize(formatted));
+            }
             player.sendTitle("", "§a§l✓ Nạp " + formatVnd(amount) + " VND thành công!", 5, 40, 15);
         }
 
         if (sound) {
-            if (amount >= 100_000) {
-                // Âm thanh hoành tráng hơn cho nạp lớn
+            String customSound = com.paybot.core.config.ConfigValueResolver.firstNonBlank(
+                    "", plugin.getConfig().getString("effects.sound-name", ""));
+            if (!customSound.isEmpty() && !"ui.toast.challenge_complete".equalsIgnoreCase(customSound)) {
+                try {
+                    player.playSound(player.getLocation(), customSound, 1f, 1f);
+                } catch (Throwable ignored) {
+                    player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 1f, 1f);
+                }
+            } else if (amount >= 100_000) {
                 player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 1f, 0.8f);
-                // [Part 45] playSound đụng entity player → runForPlayerLater, không runSyncLater.
                 SchedulerUtils.runForPlayerLater(plugin, player, () -> {
                     if (player.isOnline())
                         player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.5f, 1.2f);
@@ -116,7 +137,9 @@ public class RewardEffectManager {
      */
     public static void notifyPaymentReceived(PayBotPlugin plugin, Player player, int amount) {
         if (player == null || !player.isOnline()) return;
-        boolean notification = plugin.getConfig().getBoolean("Reward_Notification", true);
+        boolean notification = plugin.getConfig().contains("effects.notification")
+                ? plugin.getConfig().getBoolean("effects.notification", true)
+                : plugin.getConfig().getBoolean("Reward_Notification", true);
         if (!notification) return;
         // [Part 45] sendTitle đụng entity player → tự dispatch, không giả định caller
         // đã ở đúng thread (audit phát hiện cả 3 nơi gọi hiện tại đều gọi qua runSync/Global).

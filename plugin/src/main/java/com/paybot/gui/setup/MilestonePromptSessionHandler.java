@@ -27,7 +27,13 @@ public final class MilestonePromptSessionHandler {
     private MilestonePromptSessionHandler() {}
 
     public static boolean isHandling(UUID playerId) {
-        return draftSessions.containsKey(playerId);
+        return playerId != null && draftSessions.containsKey(playerId);
+    }
+
+    public static void clearSession(UUID playerId) {
+        if (playerId != null) {
+            draftSessions.remove(playerId);
+        }
     }
 
     /**

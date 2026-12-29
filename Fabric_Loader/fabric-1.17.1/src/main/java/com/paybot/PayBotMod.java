@@ -301,20 +301,25 @@ public class PayBotMod implements ModInitializer {
             try {
                 if (!getConfig().getBoolean("auto-config-sync", true)) return;
                 long mtime = getConfig().getConfigPath().toFile().lastModified();
-                if (mtime == lastConfigMtime[0]) return; // chưa đổi gì, khỏi làm gì cả
-                lastConfigMtime[0] = mtime;
+                if (mtime == 0L || mtime == lastConfigMtime[0]) return;
+                if (mtime == getConfig().getLastSavedMtime()) {
+                    lastConfigMtime[0] = mtime;
+                    return;
+                }
                 int[] result = getConfig().sync();
                 int added = result[0], removed = result[1];
-                if (added > 0 || removed > 0) {
-                    LOGGER.info("[PayBot] 🔄 Config đã thay đổi — tự reload xong. "
-                            + "(+" + added + " key mới, -" + removed + " key thừa) "
-                            + "[PayBot v" + getModVersion() + "]");
-                    if (com.paybot.milestone.ModMilestoneManager.getInstance() != null) {
-                        com.paybot.milestone.ModMilestoneManager.getInstance().reload();
-                    }
+                if (added == 0 && removed == 0) {
+                    getConfig().load();
+                }
+                lastConfigMtime[0] = getConfig().getConfigPath().toFile().lastModified();
+                LOGGER.info("[Paybot] External config.yml change detected — reloaded. "
+                        + "(+" + added + " new keys, -" + removed + " obsolete keys) "
+                        + "[Paybot v" + getModVersion() + "]");
+                if (com.paybot.milestone.ModMilestoneManager.getInstance() != null) {
+                    com.paybot.milestone.ModMilestoneManager.getInstance().reload();
                 }
             } catch (Exception e) {
-                LOGGER.debug("[PayBot] Config watcher lỗi: " + e.getMessage());
+                LOGGER.debug("[Paybot] Config watcher error: " + e.getMessage());
             }
         }, 10, 10, TimeUnit.SECONDS);
 
@@ -533,7 +538,9 @@ public class PayBotMod implements ModInitializer {
      * Trả về list rỗng nếu chưa cấu hình.
      */
     public int parseRewardMode(String type) {
-        String key = "Rewards_" + ("bank".equalsIgnoreCase(type) ? "Bank" : "Card") + "_Mode";
+        String key = (type != null && type.startsWith("Rewards_"))
+                ? type
+                : "Rewards_" + ("bank".equalsIgnoreCase(type) ? "Bank" : "Card") + "_Mode";
         Object raw = getConfig().get(key);
         if (raw == null) return 1;
         String rawStr = String.valueOf(raw).trim().replace(',', '.');

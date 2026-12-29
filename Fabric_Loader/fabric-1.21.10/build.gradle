@@ -116,3 +116,11 @@ remapJar {
     dependsOn jar
     archiveClassifier = null
 }
+
+sourceSets {
+    main {
+        java {
+            srcDir file("${projectDir}/../../paybot-core/src/main/java")
+        }
+    }
+}

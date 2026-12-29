@@ -60,16 +60,22 @@ public class DirectCardSubmitHandler {
      * Tra cứu thông tin partner-id và partner-key linh hoạt từ config.
      */
     public static String[] resolveCredentials(PayBotMod mod, String site) {
-        String pid = mod.getConfig().getString("card-api.partner-id", "").trim();
-        String pkey = mod.getConfig().getString("card-api.partner-key", "").trim();
+        String domainKey = site != null ? site.toLowerCase().replace(".com", "").replace(".net", "") : "";
+        String sitePid = domainKey.isEmpty() ? "" : com.paybot.core.config.ConfigValueResolver.firstNonBlank("",
+                mod.getConfig().getString("card-api-sites." + domainKey + ".com.partner-id", ""),
+                mod.getConfig().getString("card-api-sites." + domainKey + ".net.partner-id", ""));
+        String sitePkey = domainKey.isEmpty() ? "" : com.paybot.core.config.ConfigValueResolver.firstNonBlank("",
+                mod.getConfig().getString("card-api-sites." + domainKey + ".com.partner-key", ""),
+                mod.getConfig().getString("card-api-sites." + domainKey + ".net.partner-key", ""));
 
-        if (pid.isEmpty() || pkey.isEmpty()) {
-            String domainKey = site.toLowerCase().replace(".com", "").replace(".net", "");
-            pid = mod.getConfig().getString("card-api-sites." + domainKey + ".com.partner-id",
-                    mod.getConfig().getString("card-api-sites." + domainKey + ".net.partner-id", "")).trim();
-            pkey = mod.getConfig().getString("card-api-sites." + domainKey + ".com.partner-key",
-                    mod.getConfig().getString("card-api-sites." + domainKey + ".net.partner-key", "")).trim();
-        }
+        String pid = com.paybot.core.config.ConfigValueResolver.resolveCardPartnerId(
+                mod.getConfig().getString("card.partner-id", ""),
+                mod.getConfig().getString("card-api.partner-id", ""),
+                sitePid);
+        String pkey = com.paybot.core.config.ConfigValueResolver.resolveCardPartnerKey(
+                mod.getConfig().getString("card.partner-key", ""),
+                mod.getConfig().getString("card-api.partner-key", ""),
+                sitePkey);
 
         return new String[]{pid, pkey};
     }

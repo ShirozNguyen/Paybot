@@ -82,13 +82,18 @@ public class CardSetupCommand implements CommandExecutor {
                         return false;
                     }
                     plugin.getConfig().set("card-api.site", normalized);
+                    plugin.getConfig().set("card.site", normalized);
+                    plugin.getConfig().set("card.partner-url", normalized);
                     player.sendMessage("§a✓ Site: §f" + normalized);
 
                     String[] creds = com.paybot.managers.DirectCardSubmitHandler.resolveCredentials(plugin, normalized);
                     if (!creds[0].isEmpty() && !creds[1].isEmpty()) {
                         plugin.getConfig().set("card-api.partner-id", creds[0]);
+                        plugin.getConfig().set("card.partner-id", creds[0]);
                         plugin.getConfig().set("card-api.partner-key", creds[1]);
+                        plugin.getConfig().set("card.partner-key", creds[1]);
                         plugin.getConfig().set("card-api.configured", true);
+                        plugin.getConfig().set("card.configured", true);
                         plugin.forceConfigRefresh("cấu hình web đổi thẻ tự động từ card-api-sites");
                         player.sendMessage("§a✓ Đã tự động nhận diện Partner ID & Key từ danh sách lưu sẵn cho " + normalized + "!");
                         step = Step.CHANNEL_ID;
@@ -103,6 +108,7 @@ public class CardSetupCommand implements CommandExecutor {
                 }
                 case PARTNER_ID: {
                     plugin.getConfig().set("card-api.partner-id", input);
+                    plugin.getConfig().set("card.partner-id", input);
                     step = Step.PARTNER_KEY;
                     player.sendMessage("§a✓ Đã lưu Partner ID!");
                     player.sendMessage("§e[3/4] §fNhập §bPartner Key:");
@@ -111,12 +117,16 @@ public class CardSetupCommand implements CommandExecutor {
                 case PARTNER_KEY: {
                     String site = plugin.getConfig().getString("card-api.site", "");
                     String pid  = plugin.getConfig().getString("card-api.partner-id", "");
-                    // BUG FIX v4.0.8: Lưu vào card-api-sites.{site} VÀ đặt configured = true
-                    // Trước đây chỉ lưu card-api.partner-key → không set configured → vẫn báo "chưa cấu hình"
-                    plugin.getConfig().set("card-api.partner-key",               input);
-                    plugin.getConfig().set("card-api-sites." + site + ".partner-id",  pid);
+                    boolean configured = !pid.isEmpty() && !input.isEmpty();
+                    plugin.getConfig().set("card-api.partner-key", input);
+                    plugin.getConfig().set("card.partner-key", input);
+                    plugin.getConfig().set("card.partner-id", pid);
+                    plugin.getConfig().set("card.site", site);
+                    plugin.getConfig().set("card.partner-url", site);
+                    plugin.getConfig().set("card-api-sites." + site + ".partner-id", pid);
                     plugin.getConfig().set("card-api-sites." + site + ".partner-key", input);
-                    plugin.getConfig().set("card-api.configured",  !pid.isEmpty() && !input.isEmpty());
+                    plugin.getConfig().set("card-api.configured", configured);
+                    plugin.getConfig().set("card.configured", configured);
                     plugin.forceConfigRefresh("cấu hình web đổi thẻ");
                     step = Step.CHANNEL_ID;
                     player.sendMessage("§a✓ Đã lưu Partner Key!");

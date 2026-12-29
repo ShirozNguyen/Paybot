@@ -136,15 +136,33 @@ public final class MilestoneManager {
         workerPool.submit(() -> {
             try {
                 int cycleId = dbService.getCurrentCycleId();
-                List<String> pendingCommands = dbService.pollOfflineRewards(playerName, cycleId);
-                if (!pendingCommands.isEmpty()) {
-                    plugin.getLogger().info("[PayBot] Đang trao bù " + pendingCommands.size() + " phần thưởng mốc offline cho: " + playerName);
-                    for (String cmd : pendingCommands) {
-                        dispatchConsoleCommand(cmd);
-                    }
+                Map<Integer, String> pending = dbService.peekOfflineRewards(playerName, cycleId);
+                if (!pending.isEmpty()) {
+                    com.paybot.utils.SchedulerUtils.runSync(plugin, () -> {
+                        Player online = Bukkit.getPlayerExact(playerName);
+                        if (online == null || !online.isOnline()) return;
+                        List<Integer> deliveredIds = new ArrayList<>();
+                        for (Map.Entry<Integer, String> entry : pending.entrySet()) {
+                            String cmd = entry.getValue();
+                            if (cmd == null || cmd.isBlank()) {
+                                deliveredIds.add(entry.getKey());
+                                continue;
+                            }
+                            try {
+                                Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd);
+                                deliveredIds.add(entry.getKey());
+                            } catch (Throwable t) {
+                                plugin.getLogger().warning("[Paybot] Offline milestone command failed [" + cmd + "]: " + t.getMessage());
+                            }
+                        }
+                        if (!deliveredIds.isEmpty()) {
+                            workerPool.submit(() -> dbService.deleteOfflineRewardsByIds(deliveredIds));
+                            plugin.getLogger().info("[Paybot] Delivered " + deliveredIds.size() + " offline milestone reward(s) to " + playerName);
+                        }
+                    });
                 }
             } catch (Throwable t) {
-                plugin.getLogger().warning("[PayBot] Lỗi trao quà mốc offline cho " + playerName + ": " + t.getMessage());
+                plugin.getLogger().warning("[Paybot] Error delivering offline milestone rewards for " + playerName + ": " + t.getMessage());
             }
         });
     }
@@ -213,7 +231,17 @@ public final class MilestoneManager {
 
     public synchronized void shutdown() {
         if (resetScheduler != null) resetScheduler.stop();
-        if (workerPool != null && !workerPool.isShutdown()) workerPool.shutdownNow();
+        if (workerPool != null && !workerPool.isShutdown()) {
+            workerPool.shutdown();
+            try {
+                if (!workerPool.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                    workerPool.shutdownNow();
+                }
+            } catch (InterruptedException e) {
+                workerPool.shutdownNow();
+                Thread.currentThread().interrupt();
+            }
+        }
         if (dbService != null) dbService.close();
     }
 }

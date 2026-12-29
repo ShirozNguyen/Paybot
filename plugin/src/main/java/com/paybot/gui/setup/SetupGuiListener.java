@@ -2,6 +2,7 @@ package com.paybot.gui.setup;
 
 import com.paybot.PayBotPlugin;
 import com.paybot.commands.DynamicPaymentCommandRegistry;
+import com.paybot.core.config.ConfigValueResolver;
 import com.paybot.core.gui.PaybotMenuSpec;
 import com.paybot.core.payment.GatewayConnectivityVerifier;
 import com.paybot.gui.setup.TransactionQueryService.UnifiedOrder;
@@ -18,7 +19,9 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.InventoryHolder;
 
 import java.io.File;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Handles all click events for the Paybot Master Setup Hub and sub-menus.
@@ -75,12 +78,10 @@ public class SetupGuiListener implements Listener {
                     } else {
                         int cur = PlayerCooldownManager.getInstance().getQrMapSeconds();
                         int next = PaybotMenuSpec.nextCycleValue(cur, PaybotMenuSpec.QR_COOLDOWN_STEPS);
-                        PlayerCooldownManager.getInstance().setQrMapSeconds(next);
-                        CommentPreservingConfigWriter.updateKey(cfg, "cooldown.qr-map-seconds", next);
-                        CommentPreservingConfigWriter.updateKey(cfg, "cooldown.qr", next);
-                        plugin.getConfig().set("cooldown.qr-map-seconds", next);
-                        plugin.getConfig().set("cooldown.qr", next);
-                        player.sendMessage("§a[Paybot Setup] §f✓ Đã đặt Cooldown QR Map: §e" + (next == 0 ? "TẮT" : next + " giây"));
+                        if (persistKeys(player, cfg, mapOf("cooldown.qr-map-seconds", next, "cooldown.qr", next))) {
+                            PlayerCooldownManager.getInstance().setQrMapSeconds(next);
+                            player.sendMessage("§a[Paybot Setup] §f✓ Đã đặt Cooldown QR Map: §e" + (next == 0 ? "TẮT" : next + " giây"));
+                        }
                         guiManager.openMenu(player, SetupMenuType.MAIN_HUB);
                     }
                     break;
@@ -90,12 +91,10 @@ public class SetupGuiListener implements Listener {
                     } else {
                         int cur = PlayerCooldownManager.getInstance().getCardSubmitSeconds();
                         int next = PaybotMenuSpec.nextCycleValue(cur, PaybotMenuSpec.CARD_COOLDOWN_STEPS);
-                        PlayerCooldownManager.getInstance().setCardSubmitSeconds(next);
-                        CommentPreservingConfigWriter.updateKey(cfg, "cooldown.card-submit-seconds", next);
-                        CommentPreservingConfigWriter.updateKey(cfg, "cooldown.card", next);
-                        plugin.getConfig().set("cooldown.card-submit-seconds", next);
-                        plugin.getConfig().set("cooldown.card", next);
-                        player.sendMessage("§a[Paybot Setup] §f✓ Đã đặt Cooldown nạp thẻ: §e" + (next == 0 ? "TẮT" : next + " giây"));
+                        if (persistKeys(player, cfg, mapOf("cooldown.card-submit-seconds", next, "cooldown.card", next))) {
+                            PlayerCooldownManager.getInstance().setCardSubmitSeconds(next);
+                            player.sendMessage("§a[Paybot Setup] §f✓ Đã đặt Cooldown nạp thẻ: §e" + (next == 0 ? "TẮT" : next + " giây"));
+                        }
                         guiManager.openMenu(player, SetupMenuType.MAIN_HUB);
                     }
                     break;
@@ -125,14 +124,12 @@ public class SetupGuiListener implements Listener {
             switch (slot) {
                 case 10:
                     boolean newB = !DynamicPaymentCommandRegistry.getInstance().isBankEnabled();
-                    DynamicPaymentCommandRegistry.getInstance().setBankEnabled(newB);
-                    CommentPreservingConfigWriter.updateKey(cfg, "features.sepay-enabled", newB);
-                    CommentPreservingConfigWriter.updateKey(cfg, "sepay.enabled", newB);
-                    CommentPreservingConfigWriter.updateKey(cfg, "sepay-api.enabled", newB);
-                    plugin.getConfig().set("features.sepay-enabled", newB);
-                    plugin.getConfig().set("sepay.enabled", newB);
-                    plugin.getConfig().set("sepay-api.enabled", newB);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã " + (newB ? "§aBẬT (/napbank MỞ)" : "§cTẮT (/napbank ĐÓNG)") + " §fcổng SePay!");
+                    Map<String, Object> bankToggle = mapOf("features.sepay-enabled", newB, "sepay.enabled", newB);
+                    bankToggle.put("sepay-api.enabled", newB);
+                    if (persistKeys(player, cfg, bankToggle)) {
+                        DynamicPaymentCommandRegistry.getInstance().setBankEnabled(newB);
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã " + (newB ? "§aBẬT (/napbank MỞ)" : "§cTẮT (/napbank ĐÓNG)") + " §fcổng SePay!");
+                    }
                     guiManager.openMenu(player, SetupMenuType.SEPAY);
                     break;
                 case 12: promptManager.startSession(player, "SEPAY_TOKEN", "API Token SePay", SetupMenuType.SEPAY); break;
@@ -145,18 +142,18 @@ public class SetupGuiListener implements Listener {
                         int cur = plugin.getConfig().getInt("sepay.poll-interval-seconds",
                                 plugin.getConfig().getInt("sepay-api.poll-interval-seconds", 10));
                         int next = PaybotMenuSpec.nextCycleValue(cur, PaybotMenuSpec.SEPAY_POLL_STEPS);
-                        CommentPreservingConfigWriter.updateKey(cfg, "sepay.poll-interval-seconds", next);
-                        CommentPreservingConfigWriter.updateKey(cfg, "sepay-api.poll-interval-seconds", next);
-                        plugin.getConfig().set("sepay.poll-interval-seconds", next);
-                        plugin.getConfig().set("sepay-api.poll-interval-seconds", next);
-                        player.sendMessage("§a[Paybot Setup] §f✓ Đã đặt tần suất quét SePay: §e" + (next >= 60 ? (next / 60) + " phút" : next + " giây"));
+                        if (persistKeys(player, cfg, mapOf("sepay.poll-interval-seconds", next, "sepay-api.poll-interval-seconds", next))) {
+                            plugin.restartSePayPollTask();
+                            player.sendMessage("§a[Paybot Setup] §f✓ Đã đặt tần suất quét SePay: §e" + (next >= 60 ? (next / 60) + " phút" : next + " giây"));
+                        }
                         guiManager.openMenu(player, SetupMenuType.SEPAY);
                     }
                     break;
                 case 30:
                     String[] templates = {"qr_only", "compact", "compact2", "print"};
-                    String curT = plugin.getConfig().getString("sepay.qr-template",
-                            plugin.getConfig().getString("vietqr-template", "qr_only"));
+                    String curT = ConfigValueResolver.firstNonBlank("qr_only",
+                            plugin.getConfig().getString("sepay.qr-template", ""),
+                            plugin.getConfig().getString("vietqr-template", ""));
                     String nextT = templates[0];
                     for (int i = 0; i < templates.length; i++) {
                         if (templates[i].equalsIgnoreCase(curT)) {
@@ -164,18 +161,17 @@ public class SetupGuiListener implements Listener {
                             break;
                         }
                     }
-                    CommentPreservingConfigWriter.updateKey(cfg, "vietqr-template", nextT);
-                    CommentPreservingConfigWriter.updateKey(cfg, "sepay.qr-template", nextT);
-                    plugin.getConfig().set("vietqr-template", nextT);
-                    plugin.getConfig().set("sepay.qr-template", nextT);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã chuyển mẫu ảnh VietQR sang: §e" + nextT);
+                    if (persistKeys(player, cfg, mapOf("vietqr-template", nextT, "sepay.qr-template", nextT))) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã chuyển mẫu ảnh VietQR sang: §e" + nextT);
+                    }
                     guiManager.openMenu(player, SetupMenuType.SEPAY);
                     break;
                 case 32: promptManager.startSession(player, "SEPAY_PREFIX", "Prefix nội dung chuyển khoản", SetupMenuType.SEPAY); break;
                 case 34:
                     player.sendMessage("§e[Paybot Setup] §fĐang gửi yêu cầu kiểm tra kết nối thật tới SePay API...");
-                    String apiToken = plugin.getConfig().getString("sepay.api-token",
-                            plugin.getConfig().getString("sepay-api.api-token", "")).trim();
+                    String apiToken = ConfigValueResolver.firstNonBlank("",
+                            plugin.getConfig().getString("sepay.api-token", ""),
+                            plugin.getConfig().getString("sepay-api.api-token", ""));
                     boolean sandbox = plugin.getConfig().getBoolean("sepay-api.sandbox", false);
                     SchedulerUtils.runAsync(plugin, () -> {
                         GatewayConnectivityVerifier.VerificationResult res =
@@ -200,18 +196,19 @@ public class SetupGuiListener implements Listener {
             switch (slot) {
                 case 10:
                     boolean newC = !DynamicPaymentCommandRegistry.getInstance().isCardEnabled();
-                    DynamicPaymentCommandRegistry.getInstance().setCardEnabled(newC);
-                    CommentPreservingConfigWriter.updateKey(cfg, "features.card-enabled", newC);
-                    CommentPreservingConfigWriter.updateKey(cfg, "card.enabled", newC);
-                    plugin.getConfig().set("features.card-enabled", newC);
-                    plugin.getConfig().set("card.enabled", newC);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã " + (newC ? "§aBẬT (/napthe MỞ)" : "§cTẮT (/napthe ĐÓNG)") + " §fcổng gạch thẻ!");
+                    if (persistKeys(player, cfg, mapOf("features.card-enabled", newC, "card.enabled", newC))) {
+                        DynamicPaymentCommandRegistry.getInstance().setCardEnabled(newC);
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã " + (newC ? "§aBẬT (/napthe MỞ)" : "§cTẮT (/napthe ĐÓNG)") + " §fcổng gạch thẻ!");
+                    }
                     guiManager.openMenu(player, SetupMenuType.CARD_PROVIDER);
                     break;
                 case 12:
                     String[] sites = {"thesieure.com", "gachthepro.com", "gachthefast.com", "gachthe1s.com", "card2k.net"};
-                    String curSite = plugin.getConfig().getString("card.partner-url",
-                            plugin.getConfig().getString("card-api.site", "thesieure.com"));
+                    String curSite = ConfigValueResolver.resolveCardSite(
+                            plugin.getConfig().getString("card.site", ""),
+                            plugin.getConfig().getString("card.partner-url", ""),
+                            plugin.getConfig().getString("card-api.site", ""),
+                            "thesieure.com");
                     String nextSite = sites[0];
                     for (int i = 0; i < sites.length; i++) {
                         if (sites[i].equalsIgnoreCase(curSite)) {
@@ -221,13 +218,11 @@ public class SetupGuiListener implements Listener {
                     }
                     final String chosenSite = nextSite;
                     promptManager.startCardActionWithNotice(player, "Đổi Site gạch thẻ sang " + chosenSite, SetupMenuType.CARD_PROVIDER, () -> {
-                        CommentPreservingConfigWriter.updateKey(cfg, "card-api.site", chosenSite);
-                        CommentPreservingConfigWriter.updateKey(cfg, "card.partner-url", chosenSite);
-                        CommentPreservingConfigWriter.updateKey(cfg, "card.site", chosenSite);
-                        plugin.getConfig().set("card-api.site", chosenSite);
-                        plugin.getConfig().set("card.partner-url", chosenSite);
-                        plugin.getConfig().set("card.site", chosenSite);
-                        player.sendMessage("§a[Paybot Setup] §f✓ Đã đổi Website gạch thẻ sang: §e" + chosenSite);
+                        Map<String, Object> siteUpdates = mapOf("card-api.site", chosenSite, "card.partner-url", chosenSite);
+                        siteUpdates.put("card.site", chosenSite);
+                        if (persistKeys(player, cfg, siteUpdates)) {
+                            player.sendMessage("§a[Paybot Setup] §f✓ Đã đổi Website gạch thẻ sang: §e" + chosenSite);
+                        }
                         guiManager.openMenu(player, SetupMenuType.CARD_PROVIDER);
                     });
                     break;
@@ -238,17 +233,24 @@ public class SetupGuiListener implements Listener {
                 case 32: promptManager.startCardConfigWithNotice(player, "CARD_CUSTOM_URL", "Endpoint API cổng thẻ tùy chỉnh (https://...)", SetupMenuType.CARD_PROVIDER); break;
                 case 34:
                     player.sendMessage("§e[Paybot Setup] §fĐang kiểm tra kết nối thật tới cổng gạch thẻ...");
-                    String siteCfg = plugin.getConfig().getString("card.partner-url",
-                            plugin.getConfig().getString("card-api.site", "thesieure.com")).trim();
+                    String siteCfg = ConfigValueResolver.resolveCardSite(
+                            plugin.getConfig().getString("card.site", ""),
+                            plugin.getConfig().getString("card.partner-url", ""),
+                            plugin.getConfig().getString("card-api.site", ""),
+                            "thesieure.com");
                     String endpoint = com.paybot.core.payment.CustomCardEndpointResolver.resolveSafeEndpoint(siteCfg);
                     if (endpoint == null) {
                         player.sendMessage("§c[Paybot Setup] ✗ URL/Domain cổng gạch thẻ không hợp lệ hoặc bị chặn: §e" + siteCfg);
                         break;
                     }
-                    String pId = plugin.getConfig().getString("card.partner-id",
-                            plugin.getConfig().getString("card-api.partner-id", "")).trim();
-                    String pKey = plugin.getConfig().getString("card.partner-key",
-                            plugin.getConfig().getString("card-api.partner-key", "")).trim();
+                    String pId = ConfigValueResolver.resolveCardPartnerId(
+                            plugin.getConfig().getString("card.partner-id", ""),
+                            plugin.getConfig().getString("card-api.partner-id", ""),
+                            "");
+                    String pKey = ConfigValueResolver.resolveCardPartnerKey(
+                            plugin.getConfig().getString("card.partner-key", ""),
+                            plugin.getConfig().getString("card-api.partner-key", ""),
+                            "");
                     SchedulerUtils.runAsync(plugin, () -> {
                         GatewayConnectivityVerifier.VerificationResult res =
                                 GatewayConnectivityVerifier.verifyCardGateway(endpoint, pId, pKey);
@@ -284,21 +286,23 @@ public class SetupGuiListener implements Listener {
                 case 31: promptManager.startSession(player, "DB_MYSQL_USER", "MySQL Username", SetupMenuType.DATABASE_SYSTEM); break;
                 case 33: promptManager.startSession(player, "DB_MYSQL_PASS", "MySQL Password", SetupMenuType.DATABASE_SYSTEM); break;
                 case 35:
-                    player.sendMessage("§e[Paybot Setup] §fĐang kiểm tra kết nối CSDL thật...");
+                    player.sendMessage("§e[Paybot Setup] §fĐang kiểm tra kết nối CSDL theo cấu hình hiện tại...");
                     SchedulerUtils.runAsync(plugin, () -> {
-                        boolean ok = plugin.getDatabaseManager() != null && plugin.getDatabaseManager().isConnected();
+                        String testError = plugin.getDatabaseManager() != null
+                                ? plugin.getDatabaseManager().testConfiguredConnection()
+                                : "DatabaseManager chưa được khởi tạo.";
                         SchedulerUtils.runForPlayer(plugin, player, () -> {
-                            if (ok) {
-                                player.sendMessage("§a[Paybot Setup] §f✓ Kết nối CSDL hiện tại đang hoạt động ổn định!");
+                            if (testError == null) {
+                                player.sendMessage("§a[Paybot Setup] §f✓ Kết nối CSDL theo cấu hình hiện tại THÀNH CÔNG!");
                             } else {
-                                player.sendMessage("§c[Paybot Setup] ✗ CSDL hiện tại chưa kết nối được — kiểm tra lại thông số Host/Port/User/Pass.");
+                                player.sendMessage("§c[Paybot Setup] ✗ Kết nối CSDL thất bại: §e" + testError);
                             }
                         });
                     });
                     break;
                 case 47:
                     plugin.applyReloadedConfig();
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã lưu và đồng bộ cấu hình CSDL!");
+                    player.sendMessage("§a[Paybot Setup] §f✓ Đã đồng bộ cấu hình CSDL! §7(Nếu vừa đổi giữa SQLite ↔ MySQL hoặc đổi Host/DB, hãy khởi động lại server để chuyển kết nối an toàn).");
                     guiManager.openMenu(player, SetupMenuType.DATABASE_SYSTEM);
                     break;
                 case 49: guiManager.openMenu(player, SetupMenuType.MAIN_HUB); break;
@@ -650,6 +654,24 @@ public class SetupGuiListener implements Listener {
                 default: break;
             }
         }
+    }
+
+    private Map<String, Object> mapOf(String k1, Object v1, String k2, Object v2) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put(k1, v1);
+        m.put(k2, v2);
+        return m;
+    }
+
+    private boolean persistKeys(Player player, File cfg, Map<String, Object> updates) {
+        if (!CommentPreservingConfigWriter.updateKeys(cfg, updates)) {
+            player.sendMessage("§c[Paybot Setup] ✗ Không thể ghi cấu hình xuống config.yml — kiểm tra quyền ghi file!");
+            return false;
+        }
+        for (Map.Entry<String, Object> e : updates.entrySet()) {
+            plugin.getConfig().set(e.getKey(), e.getValue());
+        }
+        return true;
     }
 
     private boolean isSetupHolder(InventoryHolder holder) {

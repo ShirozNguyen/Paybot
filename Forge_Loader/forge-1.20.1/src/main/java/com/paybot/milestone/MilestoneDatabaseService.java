@@ -25,6 +25,9 @@ public final class MilestoneDatabaseService {
             this.connection = DriverManager.getConnection("jdbc:sqlite:" + dbFile.getAbsolutePath());
 
             try (Statement st = connection.createStatement()) {
+                st.execute("PRAGMA journal_mode=WAL;");
+                st.execute("PRAGMA synchronous=NORMAL;");
+                st.execute("PRAGMA busy_timeout=5000;");
                 st.execute("""
                     CREATE TABLE IF NOT EXISTS paybot_milestones_claimed (
                         player_name TEXT NOT NULL,
@@ -199,6 +202,36 @@ public final class MilestoneDatabaseService {
             ps.setLong(3, milestone);
             ps.setInt(4, cycleId);
             ps.executeUpdate();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public synchronized Map<Integer, String> peekOfflineRewards(String playerName, int cycleId) {
+        Map<Integer, String> pending = new LinkedHashMap<>();
+        String query = "SELECT id, command_str FROM paybot_milestones_offline WHERE player_name = ? AND cycle_id = ? ORDER BY id ASC";
+        try (PreparedStatement ps = connection.prepareStatement(query)) {
+            ps.setString(1, playerName.toLowerCase(Locale.ROOT));
+            ps.setInt(2, cycleId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    pending.put(rs.getInt("id"), rs.getString("command_str"));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return pending;
+    }
+
+    public synchronized void deleteOfflineRewardsByIds(Collection<Integer> ids) {
+        if (ids == null || ids.isEmpty()) return;
+        String delete = "DELETE FROM paybot_milestones_offline WHERE id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(delete)) {
+            for (Integer id : ids) {
+                if (id == null) continue;
+                ps.setInt(1, id);
+                ps.addBatch();
+            }
+            ps.executeBatch();
         } catch (Throwable ignored) {
         }
     }

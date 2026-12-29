@@ -50,6 +50,7 @@ public class ChatSecurityInterceptor implements Listener {
     public void onPlayerQuit(PlayerQuitEvent event) {
         if (event.getPlayer() != null) {
             promptManager.clearSession(event.getPlayer().getUniqueId());
+            MilestonePromptSessionHandler.clearSession(event.getPlayer().getUniqueId());
         }
     }
 }

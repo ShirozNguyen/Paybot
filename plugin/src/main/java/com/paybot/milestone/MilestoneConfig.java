@@ -266,6 +266,7 @@ global-milestones:
     }
 
     public synchronized void saveMilestonesToFile() {
+        java.nio.file.Path tempFile = null;
         try {
             StringBuilder sb = new StringBuilder();
             sb.append("# ==============================================================================\n");
@@ -278,13 +279,13 @@ global-milestones:
             sb.append("  unit: \"").append(resetUnit != null ? resetUnit.name().toLowerCase(java.util.Locale.ROOT) : "monthly").append("\"\n");
             sb.append("  interval: ").append(resetInterval).append("\n");
             sb.append("  broadcast-on-reset: ").append(broadcastOnReset).append("\n");
-            sb.append("  reset-broadcast-message: \"").append(resetBroadcastMessage != null ? resetBroadcastMessage.replace("\"", "\\\"") : "").append("\"\n\n");
+            sb.append("  reset-broadcast-message: \"").append(escapeYaml(resetBroadcastMessage)).append("\"\n\n");
             sb.append("single-milestones:\n");
             for (Map.Entry<Long, MilestoneModel> entry : singleMilestones.entrySet()) {
                 sb.append("  \"").append(entry.getKey()).append("\":\n");
                 sb.append("    cmds:\n");
                 for (String cmd : entry.getValue().getCommands()) {
-                    sb.append("      - \"").append(cmd.replace("\"", "\\\"")).append("\"\n");
+                    sb.append("      - \"").append(escapeYaml(cmd)).append("\"\n");
                 }
             }
             sb.append("\nglobal-milestones:\n");
@@ -292,13 +293,41 @@ global-milestones:
                 sb.append("  \"").append(entry.getKey()).append("\":\n");
                 sb.append("    cmds:\n");
                 for (String cmd : entry.getValue().getCommands()) {
-                    sb.append("      - \"").append(cmd.replace("\"", "\\\"")).append("\"\n");
+                    sb.append("      - \"").append(escapeYaml(cmd)).append("\"\n");
                 }
             }
-            Files.writeString(configFile.toPath(), sb.toString(), StandardCharsets.UTF_8);
-            logger.info("[PayBot] Đã lưu thành công cấu hình mốc nạp vào milestones.yml!");
+            java.nio.file.Path target = configFile.toPath();
+            java.nio.file.Path parent = target.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+                tempFile = Files.createTempFile(parent, ".paybot-ms-", ".tmp");
+            } else {
+                tempFile = Files.createTempFile(".paybot-ms-", ".tmp");
+            }
+            Files.writeString(tempFile, sb.toString(), StandardCharsets.UTF_8);
+            try {
+                Files.move(tempFile, target,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException fallback) {
+                Files.move(tempFile, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            tempFile = null;
+            logger.info("[Paybot] Saved milestone configuration atomically to milestones.yml.");
         } catch (IOException e) {
-            logger.warning("[PayBot] Lỗi lưu file milestones.yml: " + e.getMessage());
+            logger.warning("[Paybot] Failed to save milestones.yml: " + e.getMessage());
+        } finally {
+            if (tempFile != null) {
+                try { Files.deleteIfExists(tempFile); } catch (IOException ignored) {}
+            }
         }
+    }
+
+    private static String escapeYaml(String value) {
+        if (value == null) return "";
+        return value.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\r", "")
+                .replace("\n", "\\n");
     }
 }

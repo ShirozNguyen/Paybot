@@ -119,6 +119,7 @@ public class TopupStatsManager {
     }
 
     private synchronized void save() {
+        java.nio.file.Path tempFile = null;
         try {
             YamlConfiguration yml = new YamlConfiguration();
             yml.set("server-total", serverTotal);
@@ -132,9 +133,29 @@ public class TopupStatsManager {
                 yml.set("players." + k + ".bank", playerBankTotals.getOrDefault(k, 0L));
                 yml.set("players." + k + ".name", displayNames.getOrDefault(k, k));
             }
-            yml.save(file);
+            java.nio.file.Path target = file.toPath();
+            java.nio.file.Path parent = target.getParent();
+            if (parent != null) {
+                java.nio.file.Files.createDirectories(parent);
+                tempFile = java.nio.file.Files.createTempFile(parent, ".paybot-stats-", ".tmp");
+            } else {
+                tempFile = java.nio.file.Files.createTempFile(".paybot-stats-", ".tmp");
+            }
+            yml.save(tempFile.toFile());
+            try {
+                java.nio.file.Files.move(tempFile, target,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException fallback) {
+                java.nio.file.Files.move(tempFile, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            tempFile = null;
         } catch (IOException e) {
-            NotificationManager.warn(plugin, "http-error", "[PayBot] Lỗi lưu topup-stats.yml: " + e.getMessage());
+            NotificationManager.warn(plugin, "http-error", "[Paybot] Failed to save topup-stats.yml: " + e.getMessage());
+        } finally {
+            if (tempFile != null) {
+                try { java.nio.file.Files.deleteIfExists(tempFile); } catch (IOException ignored) {}
+            }
         }
     }
 }

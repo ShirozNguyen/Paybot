@@ -33,7 +33,7 @@ Servers/
 scratch/
 temp_diag/
 artifacts/
-test/
+/test/
 tools/
 .agents/
 docs/

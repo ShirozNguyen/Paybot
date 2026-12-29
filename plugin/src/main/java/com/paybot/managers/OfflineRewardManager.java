@@ -128,6 +128,16 @@ public class OfflineRewardManager {
         cache.remove(key);
     }
 
+    public synchronized void reloadPendingCache() {
+        pendingPlayers.clear();
+        cache.clear();
+        for (String name : db.getPlayersWithPendingRewards()) {
+            if (name != null && !name.trim().isEmpty()) {
+                pendingPlayers.add(name.toLowerCase().trim());
+            }
+        }
+    }
+
     /**
      * Kiểm tra và xoá reward quá cũ (hơn 7 ngày). Gọi định kỳ mỗi giờ.
      */

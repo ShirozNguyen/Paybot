@@ -4,7 +4,7 @@
 Paybot Official Modrinth API v2 Uploader.
 Supports Paper/Purpur/Folia Plugin and Fabric/Quilt/Forge/NeoForge Mods with
 automatic Fabric API and Architectury API dependency resolution.
-Version: 8.0.0
+Version: 8.0.1
 """
 
 import json
@@ -54,7 +54,7 @@ class ModrinthDependencyVersionResolver:
     def __init__(self, session=None):
         self.cache = {}
         self.session = session or requests.Session()
-        self.session.headers.update({"User-Agent": "Paybot-Modrinth-Uploader/8.0.0"})
+        self.session.headers.update({"User-Agent": "Paybot-Modrinth-Uploader/8.0.1"})
 
     def get_exact_version_id(self, project_id: str, loader: str, mc_version: str):
         cache_key = (project_id, loader, mc_version)
@@ -85,15 +85,7 @@ class LoaderDependencyResolver:
 
     FABRIC_API_ID = "P7dR8mSH"
     ARCHITECTURY_API_ID = "lhGA9TYQ"
-    NATIVE_FALLBACK_TARGETS = {
-        ("fabric", "1.20.3"),
-        ("neoforge", "1.20.3"),
-        ("forge", "1.16.2"),
-        ("forge", "1.16.3"),
-        ("forge", "1.16.4"),
-        ("forge", "26.1"),
-        ("forge", "26.2"),
-    }
+    NATIVE_FALLBACK_TARGETS = set()
 
     def __init__(self, version_resolver: ModrinthDependencyVersionResolver):
         self.version_resolver = version_resolver
@@ -135,7 +127,7 @@ class PaperSupportedVersionsProvider:
         "1.20", "1.20.1", "1.20.2", "1.20.3", "1.20.4", "1.20.5", "1.20.6",
         "1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5",
         "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10", "1.21.11",
-        "26.1", "26.1.1", "26.1.2", "26.2",
+        "26.1", "26.1.1", "26.1.2", "26.2", "26.3", "26.4", "26.4.1",
     ]
 
     @classmethod
@@ -154,7 +146,7 @@ class JarMetadataExtractor:
 
         if "Paper" in filename or "Plugin" in filename:
             ver_match = re.search(r"(\d+\.\d+\.\d+)", filename)
-            version = ver_match.group(1) if ver_match else "8.0.0"
+            version = ver_match.group(1) if ver_match else "8.0.1"
             return {
                 "loader": "paper",
                 "loaders": ["paper", "purpur", "folia"],
@@ -186,7 +178,7 @@ class PublicChangelogProvider:
     """Provides friendly, jargon-free public release notes formatted for players and server owners."""
 
     @staticmethod
-    def get_changelog(version="8.0.0"):
+    def get_changelog(version="8.0.1"):
         local_candidates = [
             Path(f"docs/logs/MODRINTH_CHANGELOG_{version}.md"),
             Path(f"MODRINTH_CHANGELOG_{version}.md"),
@@ -196,15 +188,16 @@ class PublicChangelogProvider:
                 return p.read_text(encoding="utf-8")
 
         return (
-            f"# ✨ Paybot {version} — Bản Cập Nhật Lớn ✨\n\n"
-            "Chào mừng mọi người trở lại với **Paybot** phiên bản mới! "
-            "Bản cập nhật này mang lại trải nghiệm mượt mà, dễ cài đặt và ổn định hơn trên nhiều dòng máy chủ Minecraft.\n\n"
-            "### 🌟 Có gì mới?\n"
-            "- **Tương thích rộng rãi hơn:** Hỗ trợ mượt mà cả Paper, Purpur, Folia lẫn Fabric, Quilt, Forge và NeoForge từ Minecraft 1.16.5 đến bản mới nhất.\n"
-            "- **Bảng cài đặt trong game mượt mà hơn:** Sửa các nút bấm bị nhầm vị trí, bổ sung đầy đủ cả 9 mệnh giá khi chạy thử nạp ảo và thêm bộ lọc xem tất cả đơn nạp.\n"
-            "- **Lưu thiết lập chuẩn xác:** Mọi thay đổi bạn bấm trong bảng cài đặt `/paybot` giờ đều lưu gọn gàng, kiểm tra kết nối thật ngay trong game và hiển thị tiếng Việt có dấu rõ đẹp.\n"
-            "- **An toàn giao dịch hơn:** Bảo vệ chặt chẽ khi nhận thẻ cào, chuyển khoản ngân hàng và chống mất/trộm vật phẩm trong khung menu nạp tiền.\n\n"
-            "💬 Cần hướng dẫn chi tiết từng bước? Tham gia Discord hỗ trợ của Paybot nhé!"
+            f"# ✨ Paybot {version} — Bản Cập Nhật Ổn Định & Hỗ Trợ Minecraft Mới ✨\n\n"
+            "Chào mừng bạn đến với **Paybot** phiên bản mới! "
+            "Bản cập nhật này giúp việc cài đặt nạp thẻ, chuyển khoản ngân hàng và quản lý phần thưởng mượt mà, ổn định và đáng tin cậy hơn.\n\n"
+            "### 🌟 Điểm Nổi Bật Trong Bản Này\n"
+            "- **🎮 Hỗ trợ chính thức các bản Minecraft mới nhất:** Bổ sung đầy đủ cho **Minecraft 26.3, 26.4 và 26.4.1** trên cả Paper/Purpur/Folia, Fabric/Quilt và NeoForge.\n"
+            "- **💾 Sửa triệt để lỗi tự mất cấu hình:** Khắc phục tình trạng nhập Partner ID rồi nhập Partner Key hoặc thoát ra vào lại máy chủ bị mất thông tin vừa lưu. Mọi thay đổi trong bảng cài đặt `/paybot` giờ được lưu chắc chắn và áp dụng ngay lập tức.\n"
+            "- **🎁 Phần thưởng & Hiệu ứng chuẩn xác hơn:** Sửa lỗi hệ số nhân thưởng nạp ngân hàng/thẻ cào, áp dụng đúng hiệu ứng pháo hoa, âm thanh và thông báo khi nạp thành công.\n"
+            "- **🛡️ An toàn dữ liệu người chơi hơn:** Bảo vệ tốt hơn cho lịch sử nạp tiền, quà khi người chơi đang ngoại tuyến và tiến trình mốc nạp khi máy chủ khởi động lại.\n"
+            "- **🧹 Gọn nhẹ và đồng nhất hơn:** Hợp nhất phần dùng chung giữa các bản để giảm lỗi vặt và cập nhật nhanh hơn về sau.\n\n"
+            "💬 Cần hỗ trợ cài đặt? Hãy ghé Discord chính thức của **Paybot** nhé!"
         )
 
 
@@ -217,7 +210,7 @@ class ModrinthApiClient:
         self.session = requests.Session()
         self.session.headers.update({
             "Authorization": self.token,
-            "User-Agent": "ShirozNguyen/Paybot/8.0.0 (https://github.com/ShirozNguyen/PayBot)",
+            "User-Agent": "ShirozNguyen/Paybot/8.0.1 (https://github.com/ShirozNguyen/PayBot)",
         })
 
     def get_project_files(self, project_id):
@@ -318,7 +311,7 @@ class ModrinthUploadCoordinator:
 
     def run(self):
         print("=" * 65, flush=True)
-        print(" PAYBOT MODRINTH OFFICIAL API UPLOADER (v8.0.0)", flush=True)
+        print(" PAYBOT MODRINTH OFFICIAL API UPLOADER (v8.0.1)", flush=True)
         print("=" * 65, flush=True)
 
         if not self.config["token"] and not self.dry_run:

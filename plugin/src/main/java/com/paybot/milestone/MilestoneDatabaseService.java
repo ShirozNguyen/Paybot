@@ -27,6 +27,9 @@ public final class MilestoneDatabaseService {
             this.connection = DriverManager.getConnection("jdbc:sqlite:" + dbFile.getAbsolutePath());
 
             try (Statement st = connection.createStatement()) {
+                st.execute("PRAGMA journal_mode=WAL;");
+                st.execute("PRAGMA synchronous=NORMAL;");
+                st.execute("PRAGMA busy_timeout=5000;");
                 // 1. Bảng mốc cá nhân đã nhận
                 st.execute("""
                     CREATE TABLE IF NOT EXISTS paybot_milestones_claimed (
@@ -211,36 +214,43 @@ public final class MilestoneDatabaseService {
         }
     }
 
-    public synchronized List<String> pollOfflineRewards(String playerName, int cycleId) {
-        List<String> commands = new ArrayList<>();
-        String query = "SELECT id, command_str FROM paybot_milestones_offline WHERE player_name = ? AND cycle_id = ?";
-        List<Integer> ids = new ArrayList<>();
-
+    public synchronized Map<Integer, String> peekOfflineRewards(String playerName, int cycleId) {
+        Map<Integer, String> rewards = new LinkedHashMap<>();
+        String query = "SELECT id, command_str FROM paybot_milestones_offline WHERE player_name = ? AND cycle_id = ? ORDER BY id ASC";
         try (PreparedStatement ps = connection.prepareStatement(query)) {
             ps.setString(1, playerName.toLowerCase(Locale.ROOT));
             ps.setInt(2, cycleId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    ids.add(rs.getInt("id"));
-                    commands.add(rs.getString("command_str"));
+                    rewards.put(rs.getInt("id"), rs.getString("command_str"));
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            logger.warning("[Paybot] Failed to read offline milestone rewards: " + t.getMessage());
         }
+        return rewards;
+    }
 
-        if (!ids.isEmpty()) {
-            String delete = "DELETE FROM paybot_milestones_offline WHERE id = ?";
-            try (PreparedStatement ps = connection.prepareStatement(delete)) {
-                for (int id : ids) {
-                    ps.setInt(1, id);
-                    ps.addBatch();
-                }
-                ps.executeBatch();
-            } catch (Throwable ignored) {
+    public synchronized void deleteOfflineRewardsByIds(Collection<Integer> ids) {
+        if (ids == null || ids.isEmpty()) return;
+        String delete = "DELETE FROM paybot_milestones_offline WHERE id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(delete)) {
+            for (int id : ids) {
+                ps.setInt(1, id);
+                ps.addBatch();
             }
+            ps.executeBatch();
+        } catch (Throwable t) {
+            logger.warning("[Paybot] Failed to delete delivered offline milestone rewards: " + t.getMessage());
         }
+    }
 
-        return commands;
+    public synchronized List<String> pollOfflineRewards(String playerName, int cycleId) {
+        Map<Integer, String> pending = peekOfflineRewards(playerName, cycleId);
+        if (!pending.isEmpty()) {
+            deleteOfflineRewardsByIds(pending.keySet());
+        }
+        return new ArrayList<>(pending.values());
     }
 
     public synchronized void recordTopup(String playerName, long amount, int cycleId) {

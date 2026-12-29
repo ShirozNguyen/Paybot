@@ -85,6 +85,13 @@ public class OfflineRewardManager {
         cache.remove(key);
     }
 
+    public synchronized void reloadPendingCache() {
+        cache.clear();
+        for (String name : db.getPlayersWithPendingRewards()) {
+            cache.put(name.toLowerCase(Locale.ROOT), null);
+        }
+    }
+
     public synchronized Set<String> getPendingPlayerNames() {
         return new HashSet<>(cache.keySet());
     }

@@ -1,6 +1,7 @@
 package com.paybot.managers;
 
 import com.paybot.PayBotPlugin;
+import com.paybot.core.config.CommentPreservingYamlWriter;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -45,43 +46,45 @@ public class SmartConfigMerger {
      * @return số top-level block đã được thêm mới (0 = không có gì thay đổi)
      */
     public static int mergeWithComments(PayBotPlugin plugin, File liveFile) {
-        try (InputStream tplStream = plugin.getResource("config.yml")) {
-            if (tplStream == null) return 0;
+        synchronized (CommentPreservingYamlWriter.getFileLock()) {
+            try (InputStream tplStream = plugin.getResource("config.yml")) {
+                if (tplStream == null) return 0;
 
-            // ── Đọc template thành list<Block> ───────────────────────────────────
-            List<Block> templateBlocks = parseBlocks(tplStream);
+                // Read template blocks
+                List<Block> templateBlocks = parseBlocks(tplStream);
 
-            // ── Đọc live file: tập hợp top-level key hiện có ────────────────────
-            Set<String> existingTopKeys = readTopLevelKeys(liveFile);
+                // Read existing top-level keys
+                Set<String> existingTopKeys = readTopLevelKeys(liveFile);
 
-            // ── Tìm block thiếu + append ─────────────────────────────────────────
-            int added = 0;
-            List<String> toAppend = new ArrayList<>();
-            for (Block block : templateBlocks) {
-                if (block.topKey == null) continue; // header-only block (comment đầu file)
-                if (existingTopKeys.contains(block.topKey)) continue; // đã có rồi
+                // Append missing blocks
+                int added = 0;
+                List<String> toAppend = new ArrayList<>();
+                for (Block block : templateBlocks) {
+                    if (block.topKey == null) continue;
+                    if (existingTopKeys.contains(block.topKey)) continue;
 
-                if (toAppend.isEmpty()) toAppend.add(""); // blank line trước section đầu tiên được append
-                toAppend.addAll(block.lines);
-                toAppend.add(""); // blank line sau mỗi block
+                    if (toAppend.isEmpty()) toAppend.add("");
+                    toAppend.addAll(block.lines);
+                    toAppend.add("");
 
-                existingTopKeys.add(block.topKey); // tránh dup nếu template có key 2 lần
-                added++;
-                plugin.getLogger().info("[PayBot] SmartConfigMerger: thêm key mới '" + block.topKey
-                        + "' (kèm comment) vào config.yml.");
-            }
-
-            if (!toAppend.isEmpty()) {
-                // Append vào cuối file, đảm bảo file kết thúc bằng newline
-                try (PrintWriter pw = new PrintWriter(new OutputStreamWriter(new FileOutputStream(liveFile, true), StandardCharsets.UTF_8))) {
-                    for (String line : toAppend) pw.println(line);
+                    existingTopKeys.add(block.topKey);
+                    added++;
+                    plugin.getLogger().info("[Paybot] SmartConfigMerger: added new key '" + block.topKey
+                            + "' (with comments) to config.yml.");
                 }
-            }
-            return added;
 
-        } catch (Exception e) {
-            plugin.getLogger().log(Level.WARNING, "[PayBot] SmartConfigMerger lỗi: " + e.getMessage(), e);
-            return 0;
+                if (!toAppend.isEmpty()) {
+                    try (PrintWriter pw = new PrintWriter(new OutputStreamWriter(new FileOutputStream(liveFile, true), StandardCharsets.UTF_8))) {
+                        for (String line : toAppend) pw.println(line);
+                    }
+                    plugin.markConfigWritten(liveFile);
+                }
+                return added;
+
+            } catch (Exception e) {
+                plugin.getLogger().log(Level.WARNING, "[Paybot] SmartConfigMerger error: " + e.getMessage(), e);
+                return 0;
+            }
         }
     }
 
@@ -98,84 +101,104 @@ public class SmartConfigMerger {
      * cho mọi giá trị admin tự chỉnh (chỉ đổi VALUE, không đổi KEY thì không sao).
      */
     public static int[] sync(PayBotPlugin plugin, File liveFile) {
-        try (InputStream tplStream = plugin.getResource("config.yml")) {
-            if (tplStream == null) return new int[]{0, 0};
-
-            List<Block> templateBlocks = parseBlocks(tplStream);
-            Set<String> templateTopKeys = new LinkedHashSet<>();
-            for (Block b : templateBlocks) if (b.topKey != null) templateTopKeys.add(b.topKey);
-
-            List<Block> liveBlocks;
-            try (InputStream liveStream = new FileInputStream(liveFile)) {
-                liveBlocks = parseBlocks(liveStream);
+        synchronized (CommentPreservingYamlWriter.getFileLock()) {
+            if (liveFile == null || !liveFile.exists() || liveFile.length() == 0L) {
+                return new int[]{0, 0};
             }
-            Set<String> existingTopKeys = new LinkedHashSet<>();
-            for (Block b : liveBlocks) if (b.topKey != null) existingTopKeys.add(b.topKey);
+            try (InputStream tplStream = plugin.getResource("config.yml")) {
+                if (tplStream == null) return new int[]{0, 0};
 
-            // ── REMOVE & RECOVER: xử lý block live (xoá rác & phục hồi comment bị mất) ──
-            int removed = 0;
-            int commentsRestored = 0;
-            Map<String, Block> templateBlockMap = new HashMap<>();
-            for (Block b : templateBlocks) if (b.topKey != null) templateBlockMap.put(b.topKey, b);
+                List<Block> templateBlocks = parseBlocks(tplStream);
+                Set<String> templateTopKeys = new LinkedHashSet<>();
+                for (Block b : templateBlocks) if (b.topKey != null) templateTopKeys.add(b.topKey);
 
-            List<String> keptLines = new ArrayList<>();
-            for (Block b : liveBlocks) {
-                if (b.topKey != null && !templateTopKeys.contains(b.topKey)) {
-                    // v5.1.0 FIX: Không xóa block nếu có BẤT KỲ giá trị thật nào (non-empty,
-                    // non-default). Áp dụng cho TẤT CẢ key — không chỉ riêng sepay/card-api.
-                    boolean hasRealData = checkBlockHasRealData(b.lines);
-                    if (hasRealData) {
-                        plugin.getLogger().info("[PayBot] SmartConfigMerger: giữ lại key '" + b.topKey
-                                + "' (không có trong template JAR hiện tại nhưng có dữ liệu thật"
-                                + " — KHÔNG xóa để tránh mất cấu hình admin đã thiết lập).");
-                        keptLines.addAll(b.lines);
+                List<Block> liveBlocks;
+                try (InputStream liveStream = new FileInputStream(liveFile)) {
+                    liveBlocks = parseBlocks(liveStream);
+                }
+                if (liveBlocks.isEmpty()) {
+                    return new int[]{0, 0};
+                }
+                Set<String> existingTopKeys = new LinkedHashSet<>();
+                for (Block b : liveBlocks) if (b.topKey != null) existingTopKeys.add(b.topKey);
+
+                int removed = 0;
+                int commentsRestored = 0;
+                Map<String, Block> templateBlockMap = new HashMap<>();
+                for (Block b : templateBlocks) if (b.topKey != null) templateBlockMap.put(b.topKey, b);
+
+                List<String> keptLines = new ArrayList<>();
+                for (Block b : liveBlocks) {
+                    if (b.topKey != null && !templateTopKeys.contains(b.topKey)) {
+                        boolean hasRealData = checkBlockHasRealData(b.lines);
+                        if (hasRealData) {
+                            plugin.getLogger().info("[Paybot] SmartConfigMerger: keeping key '" + b.topKey
+                                    + "' (not in template but contains user data).");
+                            keptLines.addAll(b.lines);
+                            continue;
+                        }
+                        plugin.getLogger().info("[Paybot] SmartConfigMerger: removing unused key '" + b.topKey + "'.");
+                        removed++;
                         continue;
                     }
-                    plugin.getLogger().info("[PayBot] SmartConfigMerger: xoá key thừa '" + b.topKey
-                            + "' (không còn trong template, mọi giá trị đều mặc định/rỗng): "
-                            + String.join(" | ", b.lines).trim());
-                    removed++;
-                    continue; // bỏ block này — không ghi vào keptLines
-                }
 
-                // v5.4.3: Tự động khôi phục comment/note bị xóa trong block đã tồn tại
-                if (b.topKey != null && templateBlockMap.containsKey(b.topKey)) {
-                    Block tplBlock = templateBlockMap.get(b.topKey);
-                    if (restoreComments(b, tplBlock)) {
-                        commentsRestored++;
-                        plugin.getLogger().info("[PayBot] SmartConfigMerger: khôi phục thành công comment/note bị xoá cho key '"
-                                + b.topKey + "'.");
+                    if (b.topKey != null && templateBlockMap.containsKey(b.topKey)) {
+                        Block tplBlock = templateBlockMap.get(b.topKey);
+                        if (restoreComments(b, tplBlock)) {
+                            commentsRestored++;
+                            plugin.getLogger().info("[Paybot] SmartConfigMerger: restored comments for key '"
+                                    + b.topKey + "'.");
+                        }
                     }
+
+                    keptLines.addAll(b.lines);
                 }
 
-                keptLines.addAll(b.lines);
-            }
-
-            // ── ADD: template có key mà live thiếu ──────────────────────────────
-            int added = 0;
-            List<String> toAppend = new ArrayList<>();
-            for (Block block : templateBlocks) {
-                if (block.topKey == null) continue;
-                if (existingTopKeys.contains(block.topKey)) continue;
-                if (toAppend.isEmpty()) toAppend.add("");
-                toAppend.addAll(block.lines);
-                toAppend.add("");
-                added++;
-                plugin.getLogger().info("[PayBot] SmartConfigMerger: thêm key mới '" + block.topKey
-                        + "' (kèm comment) vào config.yml.");
-            }
-
-            if (added > 0 || removed > 0 || commentsRestored > 0) {
-                keptLines.addAll(toAppend);
-                try (PrintWriter pw = new PrintWriter(new OutputStreamWriter(new FileOutputStream(liveFile, false), StandardCharsets.UTF_8))) {
-                    for (String line : keptLines) pw.println(line);
+                int added = 0;
+                List<String> toAppend = new ArrayList<>();
+                for (Block block : templateBlocks) {
+                    if (block.topKey == null) continue;
+                    if (existingTopKeys.contains(block.topKey)) continue;
+                    if (toAppend.isEmpty()) toAppend.add("");
+                    toAppend.addAll(block.lines);
+                    toAppend.add("");
+                    added++;
+                    plugin.getLogger().info("[Paybot] SmartConfigMerger: added new key '" + block.topKey
+                            + "' (with comments) to config.yml.");
                 }
-            }
-            return new int[]{added, removed};
 
-        } catch (Exception e) {
-            plugin.getLogger().log(Level.WARNING, "[PayBot] SmartConfigMerger.sync lỗi: " + e.getMessage(), e);
-            return new int[]{0, 0};
+                if (added > 0 || removed > 0 || commentsRestored > 0) {
+                    keptLines.addAll(toAppend);
+                    writeLinesAtomically(liveFile.toPath(), keptLines);
+                    plugin.markConfigWritten(liveFile);
+                }
+                return new int[]{added, removed};
+
+            } catch (Exception e) {
+                plugin.getLogger().log(Level.WARNING, "[Paybot] SmartConfigMerger.sync error: " + e.getMessage(), e);
+                return new int[]{0, 0};
+            }
+        }
+    }
+
+    private static void writeLinesAtomically(Path target, List<String> lines) throws IOException {
+        Path parent = target.getParent();
+        Path tempFile = (parent != null)
+                ? Files.createTempFile(parent, ".paybot-merge-", ".tmp")
+                : Files.createTempFile(".paybot-merge-", ".tmp");
+        try {
+            String joined = String.join(System.lineSeparator(), lines) + System.lineSeparator();
+            Files.write(tempFile, joined.getBytes(StandardCharsets.UTF_8));
+            try {
+                Files.move(tempFile, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException fallback) {
+                Files.move(tempFile, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+            tempFile = null;
+        } finally {
+            if (tempFile != null) {
+                try { Files.deleteIfExists(tempFile); } catch (IOException ignored) {}
+            }
         }
     }
 

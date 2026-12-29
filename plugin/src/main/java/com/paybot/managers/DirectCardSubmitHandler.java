@@ -56,16 +56,22 @@ public class DirectCardSubmitHandler {
      * Tra cứu thông tin partner-id và partner-key linh hoạt từ config.
      */
     public static String[] resolveCredentials(PayBotPlugin plugin, String site) {
-        String pid = plugin.getConfig().getString("card-api.partner-id", "").trim();
-        String pkey = plugin.getConfig().getString("card-api.partner-key", "").trim();
+        String domainKey = site != null ? site.toLowerCase().replace(".com", "").replace(".net", "") : "";
+        String sitePid = domainKey.isEmpty() ? "" : com.paybot.core.config.ConfigValueResolver.firstNonBlank("",
+                plugin.getConfig().getString("card-api-sites." + domainKey + ".com.partner-id", ""),
+                plugin.getConfig().getString("card-api-sites." + domainKey + ".net.partner-id", ""));
+        String sitePkey = domainKey.isEmpty() ? "" : com.paybot.core.config.ConfigValueResolver.firstNonBlank("",
+                plugin.getConfig().getString("card-api-sites." + domainKey + ".com.partner-key", ""),
+                plugin.getConfig().getString("card-api-sites." + domainKey + ".net.partner-key", ""));
 
-        if (pid.isEmpty() || pkey.isEmpty()) {
-            String domainKey = site.toLowerCase().replace(".com", "").replace(".net", "");
-            pid = plugin.getConfig().getString("card-api-sites." + domainKey + ".com.partner-id",
-                    plugin.getConfig().getString("card-api-sites." + domainKey + ".net.partner-id", "")).trim();
-            pkey = plugin.getConfig().getString("card-api-sites." + domainKey + ".com.partner-key",
-                    plugin.getConfig().getString("card-api-sites." + domainKey + ".net.partner-key", "")).trim();
-        }
+        String pid = com.paybot.core.config.ConfigValueResolver.resolveCardPartnerId(
+                plugin.getConfig().getString("card.partner-id", ""),
+                plugin.getConfig().getString("card-api.partner-id", ""),
+                sitePid);
+        String pkey = com.paybot.core.config.ConfigValueResolver.resolveCardPartnerKey(
+                plugin.getConfig().getString("card.partner-key", ""),
+                plugin.getConfig().getString("card-api.partner-key", ""),
+                sitePkey);
 
         return new String[]{pid, pkey};
     }

@@ -133,18 +133,13 @@ public class DatabaseManager {
             if (conn != null && !conn.isClosed() && conn.isValid(2)) {
                 return true;
             }
-            String rawHost = sanitizeConfigValue(plugin.getConfig().getString("mysql.host", "localhost"));
-            int port = plugin.getConfig().getInt("mysql.port", 3306);
-            String db = sanitizeConfigValue(plugin.getConfig().getString("mysql.database", "paybot"));
-            String user = sanitizeConfigValue(plugin.getConfig().getString("mysql.username", "root"));
-            String pass = sanitizeConfigValue(plugin.getConfig().getString("mysql.password", ""));
-            boolean useSSL = false;
-
-            if (plugin.getConfig().contains("mysql.useSSL")) {
-                useSSL = plugin.getConfig().getBoolean("mysql.useSSL", false);
-            } else if (plugin.getConfig().contains("mysql.use-ssl")) {
-                useSSL = plugin.getConfig().getBoolean("mysql.use-ssl", false);
-            }
+            MysqlSettings ms = readMysqlSettings();
+            String rawHost = ms.host;
+            int port = ms.port;
+            String db = ms.database;
+            String user = ms.username;
+            String pass = ms.password;
+            boolean useSSL = ms.useSSL;
 
             String host = rawHost;
             if (host.contains(":")) {
@@ -284,6 +279,9 @@ public class DatabaseManager {
                 bankConn   = DriverManager.getConnection("jdbc:sqlite:" + bankDbFile.getAbsolutePath());
                 cardConn   = DriverManager.getConnection("jdbc:sqlite:" + cardDbFile.getAbsolutePath());
                 rewardConn = DriverManager.getConnection("jdbc:sqlite:" + rewardDbFile.getAbsolutePath());
+                configureSqliteConnection(bankConn);
+                configureSqliteConnection(cardConn);
+                configureSqliteConnection(rewardConn);
 
                 createSQLiteTables();
                 plugin.getLogger().info("[PayBot] Kết nối SQLite thành công!");
@@ -837,13 +835,13 @@ public class DatabaseManager {
 
     // ─── Bank Orders CRUD ─────────────────────────────────────────────────────
 
-    /** Insert hoặc update bank order. */
-    public synchronized void upsertBankOrder(String invoiceId, String playerName,
-                                              int amount, String status,
-                                              long createdAt, int registeredWithBot) {
+    /** Insert hoặc update bank order. Returns true if persisted to DB. */
+    public synchronized boolean upsertBankOrder(String invoiceId, String playerName,
+                                                int amount, String status,
+                                                long createdAt, int registeredWithBot) {
         String sql = "REPLACE INTO bank_orders (invoice_id,player_name,amount,status,created_at,registered_with_bot) VALUES (?,?,?,?,?,?)";
         Connection c = useMySQL ? (tryConnectMySQL() ? conn : null) : bankConn;
-        if (c == null) return;
+        if (c == null) return false;
         String tag = useMySQL ? "[MySQL]" : "[SQLite]";
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, invoiceId);
@@ -853,22 +851,26 @@ public class DatabaseManager {
             ps.setLong(5, createdAt);
             ps.setInt(6, registeredWithBot);
             ps.executeUpdate();
+            return true;
         } catch (SQLException e) {
-            plugin.getLogger().warning(tag + " upsertBankOrder lỗi: " + e.getMessage());
+            plugin.getLogger().warning(tag + " upsertBankOrder error: " + e.getMessage());
+            return false;
         }
     }
 
-    /** Cập nhật trạng thái bank order. */
-    public synchronized void updateBankStatus(String invoiceId, String status) {
+    /** Cập nhật trạng thái bank order. Returns true if persisted to DB. */
+    public synchronized boolean updateBankStatus(String invoiceId, String status) {
         Connection c = useMySQL ? (tryConnectMySQL() ? conn : null) : bankConn;
-        if (c == null) return;
+        if (c == null) return false;
         String tag = useMySQL ? "[MySQL]" : "[SQLite]";
         try (PreparedStatement ps = c.prepareStatement("UPDATE bank_orders SET status=? WHERE invoice_id=?")) {
             ps.setString(1, status);
             ps.setString(2, invoiceId);
             ps.executeUpdate();
+            return true;
         } catch (SQLException e) {
-            plugin.getLogger().warning(tag + " updateBankStatus lỗi: " + e.getMessage());
+            plugin.getLogger().warning(tag + " updateBankStatus error: " + e.getMessage());
+            return false;
         }
     }
 
@@ -983,17 +985,17 @@ public class DatabaseManager {
 
     // ─── Card Orders CRUD ─────────────────────────────────────────────────────
 
-    /** Insert hoặc update card order. */
-    public synchronized void upsertCardOrder(String requestId, String playerName,
-                                              String telco, int denom,
-                                              String cardCode, String cardSerial,
-                                              String status, String message,
-                                              long createdAt, int submitAttempts,
-                                              int connectionError) {
+    /** Insert hoặc update card order. Returns true if persisted to DB. */
+    public synchronized boolean upsertCardOrder(String requestId, String playerName,
+                                                String telco, int denom,
+                                                String cardCode, String cardSerial,
+                                                String status, String message,
+                                                long createdAt, int submitAttempts,
+                                                int connectionError) {
         String sql = "REPLACE INTO card_orders (request_id,player_name,telco,denom,card_code,card_serial," +
                      "status,message,created_at,submit_attempts,connection_error) VALUES (?,?,?,?,?,?,?,?,?,?,?)";
         Connection c = useMySQL ? (tryConnectMySQL() ? conn : null) : cardConn;
-        if (c == null) return;
+        if (c == null) return false;
         String tag = useMySQL ? "[MySQL]" : "[SQLite]";
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, requestId);
@@ -1008,23 +1010,27 @@ public class DatabaseManager {
             ps.setInt(10, submitAttempts);
             ps.setInt(11, connectionError);
             ps.executeUpdate();
+            return true;
         } catch (SQLException e) {
-            plugin.getLogger().warning(tag + " upsertCardOrder lỗi: " + e.getMessage());
+            plugin.getLogger().warning(tag + " upsertCardOrder error: " + e.getMessage());
+            return false;
         }
     }
 
-    /** Cập nhật trạng thái + message của card order. */
-    public synchronized void updateCardStatus(String requestId, String status, String message) {
+    /** Cập nhật trạng thái + message của card order. Returns true if persisted to DB. */
+    public synchronized boolean updateCardStatus(String requestId, String status, String message) {
         Connection c = useMySQL ? (tryConnectMySQL() ? conn : null) : cardConn;
-        if (c == null) return;
+        if (c == null) return false;
         String tag = useMySQL ? "[MySQL]" : "[SQLite]";
         try (PreparedStatement ps = c.prepareStatement("UPDATE card_orders SET status=?, message=? WHERE request_id=?")) {
             ps.setString(1, status);
             ps.setString(2, message != null ? message : "");
             ps.setString(3, requestId);
             ps.executeUpdate();
+            return true;
         } catch (SQLException e) {
-            plugin.getLogger().warning(tag + " updateCardStatus lỗi: " + e.getMessage());
+            plugin.getLogger().warning(tag + " updateCardStatus error: " + e.getMessage());
+            return false;
         }
     }
 
@@ -1688,12 +1694,123 @@ public class DatabaseManager {
 
     // ─── v5.5.8 Part 122: Idempotency Ledger (Reward Deliveries) ──────────────
 
+    private static final class MysqlSettings {
+        final String host;
+        final int port;
+        final String database;
+        final String username;
+        final String password;
+        final boolean useSSL;
+
+        MysqlSettings(String host, int port, String database, String username, String password, boolean useSSL) {
+            this.host = host;
+            this.port = port;
+            this.database = database;
+            this.username = username;
+            this.password = password;
+            this.useSSL = useSSL;
+        }
+    }
+
+    private MysqlSettings readMysqlSettings() {
+        File mysqlFile = new File(plugin.getDataFolder(), "mysql.yml");
+        YamlConfiguration mysqlCfg = mysqlFile.exists() ? YamlConfiguration.loadConfiguration(mysqlFile) : null;
+
+        String host = sanitizeConfigValue(com.paybot.core.config.ConfigValueResolver.firstNonBlank(
+                "localhost",
+                plugin.getConfig().getString("mysql.host", ""),
+                mysqlCfg != null ? mysqlCfg.getString("host", "") : "",
+                mysqlCfg != null ? mysqlCfg.getString("mysql.host", "") : ""));
+        int port = plugin.getConfig().contains("mysql.port")
+                ? plugin.getConfig().getInt("mysql.port", 3306)
+                : (mysqlCfg != null ? mysqlCfg.getInt("port", mysqlCfg.getInt("mysql.port", 3306)) : 3306);
+        String db = sanitizeConfigValue(com.paybot.core.config.ConfigValueResolver.firstNonBlank(
+                "paybot",
+                plugin.getConfig().getString("mysql.database", ""),
+                mysqlCfg != null ? mysqlCfg.getString("database", "") : "",
+                mysqlCfg != null ? mysqlCfg.getString("mysql.database", "") : ""));
+        String user = sanitizeConfigValue(com.paybot.core.config.ConfigValueResolver.firstNonBlank(
+                "root",
+                plugin.getConfig().getString("mysql.username", ""),
+                plugin.getConfig().getString("mysql.user", ""),
+                mysqlCfg != null ? mysqlCfg.getString("username", "") : "",
+                mysqlCfg != null ? mysqlCfg.getString("user", "") : ""));
+        String pass = sanitizeConfigValue(com.paybot.core.config.ConfigValueResolver.firstNonBlank(
+                "",
+                plugin.getConfig().getString("mysql.password", ""),
+                mysqlCfg != null ? mysqlCfg.getString("password", "") : "",
+                mysqlCfg != null ? mysqlCfg.getString("mysql.password", "") : ""));
+        boolean useSSL = plugin.getConfig().contains("mysql.useSSL")
+                ? plugin.getConfig().getBoolean("mysql.useSSL", false)
+                : (plugin.getConfig().contains("mysql.use-ssl")
+                ? plugin.getConfig().getBoolean("mysql.use-ssl", false)
+                : (mysqlCfg != null && mysqlCfg.getBoolean("useSSL", false)));
+        return new MysqlSettings(host, port, db, user, pass, useSSL);
+    }
+
+    private void configureSqliteConnection(Connection c) {
+        if (c == null) return;
+        try (Statement st = c.createStatement()) {
+            st.execute("PRAGMA journal_mode=WAL;");
+            st.execute("PRAGMA synchronous=NORMAL;");
+            st.execute("PRAGMA busy_timeout=5000;");
+        } catch (SQLException e) {
+            plugin.getLogger().warning("[SQLite] Failed to configure WAL/busy_timeout pragmas: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Tests the database connection configured in config.yml / mysql.yml without mutating active connections.
+     * Returns null on success or a human-readable error message on failure.
+     */
+    public String testConfiguredConnection() {
+        String dbType = plugin.getConfig().getString("database-type", "SQLite").trim().toLowerCase(Locale.ROOT);
+        if (!"mysql".equals(dbType)) {
+            if (isConnected()) return null;
+            return "SQLite connection is not active.";
+        }
+        MysqlSettings ms = readMysqlSettings();
+        String host = ms.host;
+        int port = ms.port;
+        if (host.contains(":")) {
+            String[] parts = host.split(":");
+            host = parts[0].trim();
+            if (parts.length > 1) {
+                try { port = Integer.parseInt(parts[1].trim()); } catch (Exception ignored) {}
+            }
+        }
+        if (host.isEmpty()) host = "localhost";
+
+        Properties props = new Properties();
+        props.setProperty("user", ms.username);
+        props.setProperty("password", ms.password);
+        props.setProperty("sslMode", ms.useSSL ? "REQUIRED" : "DISABLED");
+        props.setProperty("allowPublicKeyRetrieval", "true");
+        props.setProperty("characterEncoding", "utf8");
+        props.setProperty("useUnicode", "true");
+        props.setProperty("serverTimezone", "UTC");
+        props.setProperty("connectTimeout", "4000");
+        props.setProperty("socketTimeout", "6000");
+
+        String url = "jdbc:mysql://" + host + ":" + port + "/" + ms.database;
+        try (Connection testConn = DriverManager.getConnection(url, props)) {
+            if (testConn != null && !testConn.isClosed() && testConn.isValid(3)) {
+                return null;
+            }
+            return "MySQL returned an invalid connection.";
+        } catch (SQLException e) {
+            return e.getMessage();
+        }
+    }
+
     public synchronized boolean isConnected() {
         try {
             if (useMySQL) {
                 return tryConnectMySQL() && conn != null && !conn.isClosed() && conn.isValid(3);
             }
-            return bankConn != null && !bankConn.isClosed();
+            return bankConn != null && !bankConn.isClosed()
+                    && cardConn != null && !cardConn.isClosed()
+                    && rewardConn != null && !rewardConn.isClosed();
         } catch (Throwable t) {
             return false;
         }

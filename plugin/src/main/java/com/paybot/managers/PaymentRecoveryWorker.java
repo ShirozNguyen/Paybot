@@ -62,11 +62,14 @@ public class PaymentRecoveryWorker {
             if (plugin.getDatabaseManager() != null) {
                 int reverted = plugin.getDatabaseManager().revertProcessingOfflineRewards();
                 if (reverted > 0) {
-                    plugin.getLogger().info("[PayBot-Recovery] Đã phục hồi " + reverted + " phần thưởng offline kẹt về PENDING.");
+                    if (plugin.getOfflineRewardManager() != null) {
+                        plugin.getOfflineRewardManager().reloadPendingCache();
+                    }
+                    plugin.getLogger().info("[Paybot-Recovery] Reverted " + reverted + " stuck offline reward(s) back to PENDING.");
                 }
             }
         } catch (Exception e) {
-            plugin.getLogger().warning("[PayBot-Recovery] Lỗi khi phục hồi offline rewards: " + e.getMessage());
+            plugin.getLogger().warning("[Paybot-Recovery] Error recovering offline rewards: " + e.getMessage());
         }
     }
 
@@ -92,9 +95,19 @@ public class PaymentRecoveryWorker {
                             continue;
                         }
 
-                        plugin.getLogger().info("[PayBot-Recovery] Tự động giao bù đơn bank kẹt: #" + o.invoiceId + " cho " + o.playerName);
+                        if (!LocalOrderManager.BANK_REWARD_PROCESSING.equals(o.status)
+                                && !plugin.getLocalOrderManager().claimBankOrderForReward(o.invoiceId)) {
+                            continue;
+                        }
+
+                        plugin.getLogger().info("[Paybot-Recovery] Re-dispatching stuck bank order #" + o.invoiceId + " for " + o.playerName);
                         SchedulerUtils.runSync(plugin, () -> {
-                            boolean wasOnline = RewardDispatcher.dispatchOrQueue(
+                            if (plugin.getRewardDeliveryLedger() != null
+                                    && plugin.getRewardDeliveryLedger().hasDelivered("bank", o.invoiceId, rewardHash)) {
+                                plugin.getLocalOrderManager().updateBankStatus(o.invoiceId, LocalOrderManager.BANK_APPROVED);
+                                return;
+                            }
+                            RewardDispatcher.dispatchOrQueue(
                                     plugin, o.invoiceId, o.playerName, rewardCmds, rewardAmt,
                                     String.valueOf(o.amount), "bank", o.invoiceId, "");
                             plugin.getLocalOrderManager().updateBankStatus(o.invoiceId, LocalOrderManager.BANK_APPROVED);
@@ -132,9 +145,19 @@ public class PaymentRecoveryWorker {
                             continue;
                         }
 
-                        plugin.getLogger().info("[PayBot-Recovery] Tự động giao bù đơn thẻ kẹt: #" + o.requestId + " cho " + o.playerName);
+                        if (!LocalOrderManager.CARD_REWARD_PROCESSING.equals(o.status)
+                                && !plugin.getLocalOrderManager().claimCardOrderForReward(o.requestId)) {
+                            continue;
+                        }
+
+                        plugin.getLogger().info("[Paybot-Recovery] Re-dispatching stuck card order #" + o.requestId + " for " + o.playerName);
                         SchedulerUtils.runSync(plugin, () -> {
-                            boolean wasOnline = RewardDispatcher.dispatchOrQueue(
+                            if (plugin.getRewardDeliveryLedger() != null
+                                    && plugin.getRewardDeliveryLedger().hasDelivered("card", o.requestId, rewardHash)) {
+                                plugin.getLocalOrderManager().updateCardStatus(o.requestId, LocalOrderManager.CARD_APPROVED, o.message);
+                                return;
+                            }
+                            RewardDispatcher.dispatchOrQueue(
                                     plugin, o.requestId, o.playerName, rewardCmds, rewardAmt,
                                     String.valueOf(o.denom), "card", o.requestId, "");
                             plugin.getLocalOrderManager().updateCardStatus(o.requestId, LocalOrderManager.CARD_APPROVED, o.message);

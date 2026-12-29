@@ -2,6 +2,7 @@ package com.paybot.gui.setup;
 
 import com.paybot.PayBotPlugin;
 import com.paybot.core.brand.PaybotBrand;
+import com.paybot.core.config.ConfigValueResolver;
 import com.paybot.core.database.SqlIdentifierValidator;
 import com.paybot.core.gui.PaybotMenuSpec;
 import com.paybot.managers.PlayerCooldownManager;
@@ -11,6 +12,7 @@ import org.bukkit.entity.Player;
 
 import java.io.File;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -152,25 +154,33 @@ public class ChatInputPromptManager {
         boolean handledDynamic = handleDynamicPrefixes(player, session.promptKey, input, configFile);
         if (!handledDynamic) {
             switch (session.promptKey) {
-                case "SEPAY_TOKEN":
-                    writeDual(configFile, "sepay.api-token", "sepay-api.api-token", input);
-                    writeDual(configFile, "sepay.configured", "sepay-api.enabled", true);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật API Token SePay thành công!");
+                case "SEPAY_TOKEN": {
+                    Map<String, Object> updates = new LinkedHashMap<>();
+                    updates.put("sepay.api-token", input);
+                    updates.put("sepay-api.api-token", input);
+                    updates.put("sepay.configured", true);
+                    updates.put("sepay-api.enabled", true);
+                    if (persistConfigKeys(player, configFile, updates)) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật API Token SePay thành công!");
+                    }
                     break;
+                }
 
-                case "SEPAY_STK":
-                    CommentPreservingConfigWriter.updateKey(configFile, "sepay.account-number", input);
-                    CommentPreservingConfigWriter.updateKey(configFile, "sepay.bank-account", input);
-                    CommentPreservingConfigWriter.updateKey(configFile, "sepay-api.bank-account-number", input);
-                    plugin.getConfig().set("sepay.account-number", input);
-                    plugin.getConfig().set("sepay.bank-account", input);
-                    plugin.getConfig().set("sepay-api.bank-account-number", input);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Số tài khoản SePay: §e" + input);
+                case "SEPAY_STK": {
+                    Map<String, Object> updates = new LinkedHashMap<>();
+                    updates.put("sepay.account-number", input);
+                    updates.put("sepay.bank-account", input);
+                    updates.put("sepay-api.bank-account-number", input);
+                    if (persistConfigKeys(player, configFile, updates)) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Số tài khoản SePay: §e" + input);
+                    }
                     break;
+                }
 
                 case "SEPAY_BANK":
-                    writeDual(configFile, "sepay.bank-name", "sepay-api.bank-short-name", input);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Ngân hàng SePay: §e" + input);
+                    if (writeDual(player, configFile, "sepay.bank-name", "sepay-api.bank-short-name", input)) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Ngân hàng SePay: §e" + input);
+                    }
                     break;
 
                 case "SEPAY_PREFIX":
@@ -180,8 +190,9 @@ public class ChatInputPromptManager {
                         activeSessions.put(player.getUniqueId(), session);
                         return;
                     }
-                    writeDual(configFile, "sepay.prefix", "transfer-content.prefix", input);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Prefix chuyển khoản: §e" + input);
+                    if (writeDual(player, configFile, "sepay.prefix", "transfer-content.prefix", input)) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Prefix chuyển khoản: §e" + input);
+                    }
                     break;
 
                 case "SEPAY_POLL_CUSTOM":
@@ -192,8 +203,10 @@ public class ChatInputPromptManager {
                             activeSessions.put(player.getUniqueId(), session);
                             return;
                         }
-                        writeDual(configFile, "sepay.poll-interval-seconds", "sepay-api.poll-interval-seconds", sec);
-                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật tần suất quét SePay: §e" + sec + " giây");
+                        if (writeDual(player, configFile, "sepay.poll-interval-seconds", "sepay-api.poll-interval-seconds", sec)) {
+                            plugin.restartSePayPollTask();
+                            player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật tần suất quét SePay: §e" + sec + " giây");
+                        }
                     } catch (NumberFormatException e) {
                         player.sendMessage("§c[Paybot Setup] ✗ Vui lòng chỉ nhập số nguyên (5 - 3600)!");
                         activeSessions.put(player.getUniqueId(), session);
@@ -202,21 +215,21 @@ public class ChatInputPromptManager {
                     break;
 
                 case "DISCORD_TOKEN":
-                    CommentPreservingConfigWriter.updateKey(configFile, "discord.bot-token", input);
-                    plugin.getConfig().set("discord.bot-token", input);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Bot Token Discord thành công!");
+                    if (persistSingleConfigKey(player, configFile, "discord.bot-token", input)) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Bot Token Discord thành công!");
+                    }
                     break;
 
                 case "DISCORD_GUILD_ID":
-                    CommentPreservingConfigWriter.updateKey(configFile, "discord.guild-id", input);
-                    plugin.getConfig().set("discord.guild-id", input);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Guild ID Discord: §e" + input);
+                    if (persistSingleConfigKey(player, configFile, "discord.guild-id", input)) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Guild ID Discord: §e" + input);
+                    }
                     break;
 
                 case "DISCORD_CHANNEL_ID":
-                    CommentPreservingConfigWriter.updateKey(configFile, "discord.notify-channel-id", input);
-                    plugin.getConfig().set("discord.notify-channel-id", input);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Kênh thông báo Discord: §e" + input);
+                    if (persistSingleConfigKey(player, configFile, "discord.notify-channel-id", input)) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Kênh thông báo Discord: §e" + input);
+                    }
                     break;
 
                 case "DISCORD_IPC_PORT":
@@ -227,9 +240,9 @@ public class ChatInputPromptManager {
                             activeSessions.put(player.getUniqueId(), session);
                             return;
                         }
-                        CommentPreservingConfigWriter.updateKey(configFile, "discord.ipc-port", port);
-                        plugin.getConfig().set("discord.ipc-port", port);
-                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Port IPC: §e" + port);
+                        if (persistSingleConfigKey(player, configFile, "discord.ipc-port", port)) {
+                            player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Port IPC: §e" + port);
+                        }
                     } catch (NumberFormatException e) {
                         player.sendMessage("§c[Paybot Setup] ✗ Vui lòng chỉ nhập số nguyên cho Port!");
                         activeSessions.put(player.getUniqueId(), session);
@@ -238,42 +251,67 @@ public class ChatInputPromptManager {
                     break;
 
                 case "CARD_SITE":
-                case "CARD_CUSTOM_URL":
+                case "CARD_CUSTOM_URL": {
                     String resolvedCardUrl = com.paybot.core.payment.CustomCardEndpointResolver.resolveSafeEndpoint(input);
                     if (resolvedCardUrl == null) {
                         player.sendMessage("§c[Paybot Setup] ✗ URL/Tên miền cổng thẻ không hợp lệ hoặc bị chặn (chỉ chấp nhận tên miền công khai / https://...).");
                         activeSessions.put(player.getUniqueId(), session);
                         return;
                     }
-                    CommentPreservingConfigWriter.updateKey(configFile, "card.site", input);
-                    CommentPreservingConfigWriter.updateKey(configFile, "card.partner-url", input);
-                    CommentPreservingConfigWriter.updateKey(configFile, "card-api.site", input);
-                    plugin.getConfig().set("card.site", input);
-                    plugin.getConfig().set("card.partner-url", input);
-                    plugin.getConfig().set("card-api.site", input);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã lưu cổng gạch thẻ: §e" + input + " §7(Endpoint: §b" + resolvedCardUrl + "§7)");
+                    Map<String, Object> updates = new LinkedHashMap<>();
+                    updates.put("card.site", input);
+                    updates.put("card.partner-url", input);
+                    updates.put("card-api.site", input);
+                    if (persistConfigKeys(player, configFile, updates)) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã lưu cổng gạch thẻ: §e" + input + " §7(Endpoint: §b" + resolvedCardUrl + "§7)");
+                    }
                     break;
+                }
 
-                case "CARD_PARTNER_ID":
-                    writeDual(configFile, "card.partner-id", "card-api.partner-id", input);
-                    CommentPreservingConfigWriter.updateKey(configFile, "card-api.configured", true);
-                    plugin.getConfig().set("card-api.configured", true);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Partner ID thành công!");
+                case "CARD_PARTNER_ID": {
+                    String existingKey = ConfigValueResolver.resolveCardPartnerKey(
+                            plugin.getConfig().getString("card.partner-key", ""),
+                            plugin.getConfig().getString("card-api.partner-key", ""),
+                            "");
+                    boolean ready = ConfigValueResolver.isConfiguredValue(input)
+                            && ConfigValueResolver.isConfiguredValue(existingKey);
+                    Map<String, Object> updates = new LinkedHashMap<>();
+                    updates.put("card.partner-id", input);
+                    updates.put("card-api.partner-id", input);
+                    updates.put("card.configured", ready);
+                    updates.put("card-api.configured", ready);
+                    if (persistConfigKeys(player, configFile, updates)) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Partner ID thành công!");
+                    }
                     break;
+                }
 
-                case "CARD_PARTNER_KEY":
-                    writeDual(configFile, "card.partner-key", "card-api.partner-key", input);
-                    CommentPreservingConfigWriter.updateKey(configFile, "card-api.configured", true);
-                    plugin.getConfig().set("card-api.configured", true);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Partner Key thành công!");
+                case "CARD_PARTNER_KEY": {
+                    String existingId = ConfigValueResolver.resolveCardPartnerId(
+                            plugin.getConfig().getString("card.partner-id", ""),
+                            plugin.getConfig().getString("card-api.partner-id", ""),
+                            "");
+                    boolean ready = ConfigValueResolver.isConfiguredValue(existingId)
+                            && ConfigValueResolver.isConfiguredValue(input);
+                    Map<String, Object> updates = new LinkedHashMap<>();
+                    updates.put("card.partner-key", input);
+                    updates.put("card-api.partner-key", input);
+                    updates.put("card.configured", ready);
+                    updates.put("card-api.configured", ready);
+                    if (persistConfigKeys(player, configFile, updates)) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Partner Key thành công!");
+                    }
                     break;
+                }
 
-                case "DB_MYSQL_HOST":
-                    CommentPreservingConfigWriter.updateKey(mysqlFile, "host", input);
-                    CommentPreservingConfigWriter.updateKey(configFile, "mysql.host", input);
-                    plugin.getConfig().set("mysql.host", input);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật MySQL Host: §e" + input);
+                case "DB_MYSQL_HOST": {
+                    boolean okMysql = CommentPreservingConfigWriter.updateKey(mysqlFile, "host", input);
+                    boolean okCfg = persistSingleConfigKey(player, configFile, "mysql.host", input);
+                    if (okMysql && okCfg) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật MySQL Host: §e" + input);
+                    }
                     break;
+                }
 
                 case "DB_MYSQL_PORT":
                     try {
@@ -283,10 +321,11 @@ public class ChatInputPromptManager {
                             activeSessions.put(player.getUniqueId(), session);
                             return;
                         }
-                        CommentPreservingConfigWriter.updateKey(mysqlFile, "port", port);
-                        CommentPreservingConfigWriter.updateKey(configFile, "mysql.port", port);
-                        plugin.getConfig().set("mysql.port", port);
-                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật MySQL Port: §e" + port);
+                        boolean okMysql = CommentPreservingConfigWriter.updateKey(mysqlFile, "port", port);
+                        boolean okCfg = persistSingleConfigKey(player, configFile, "mysql.port", port);
+                        if (okMysql && okCfg) {
+                            player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật MySQL Port: §e" + port);
+                        }
                     } catch (NumberFormatException e) {
                         player.sendMessage("§c[Paybot Setup] ✗ Vui lòng chỉ nhập số nguyên cho MySQL Port!");
                         activeSessions.put(player.getUniqueId(), session);
@@ -294,70 +333,74 @@ public class ChatInputPromptManager {
                     }
                     break;
 
-                case "DB_MYSQL_NAME":
+                case "DB_MYSQL_NAME": {
                     if (!SqlIdentifierValidator.isValid(input)) {
                         player.sendMessage("§c[Paybot Setup] ✗ Tên Database chỉ cho phép chữ cái, số và dấu gạch dưới (_).");
                         activeSessions.put(player.getUniqueId(), session);
                         return;
                     }
-                    CommentPreservingConfigWriter.updateKey(mysqlFile, "database", input);
-                    CommentPreservingConfigWriter.updateKey(configFile, "mysql.database", input);
-                    plugin.getConfig().set("mysql.database", input);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật MySQL Database: §e" + input);
+                    boolean okMysql = CommentPreservingConfigWriter.updateKey(mysqlFile, "database", input);
+                    boolean okCfg = persistSingleConfigKey(player, configFile, "mysql.database", input);
+                    if (okMysql && okCfg) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật MySQL Database: §e" + input);
+                    }
                     break;
+                }
 
-                case "DB_MYSQL_USER":
-                    CommentPreservingConfigWriter.updateKey(mysqlFile, "username", input);
-                    CommentPreservingConfigWriter.updateKey(configFile, "mysql.username", input);
-                    CommentPreservingConfigWriter.updateKey(configFile, "mysql.user", input);
-                    plugin.getConfig().set("mysql.username", input);
-                    plugin.getConfig().set("mysql.user", input);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật MySQL Username: §e" + input);
+                case "DB_MYSQL_USER": {
+                    boolean okMysql = CommentPreservingConfigWriter.updateKey(mysqlFile, "username", input);
+                    boolean okCfg = writeDual(player, configFile, "mysql.username", "mysql.user", input);
+                    if (okMysql && okCfg) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật MySQL Username: §e" + input);
+                    }
                     break;
+                }
 
-                case "DB_MYSQL_PASS":
-                    CommentPreservingConfigWriter.updateKey(mysqlFile, "password", input);
-                    CommentPreservingConfigWriter.updateKey(configFile, "mysql.password", input);
-                    plugin.getConfig().set("mysql.password", input);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật MySQL Password thành công!");
+                case "DB_MYSQL_PASS": {
+                    boolean okMysql = CommentPreservingConfigWriter.updateKey(mysqlFile, "password", input);
+                    boolean okCfg = persistSingleConfigKey(player, configFile, "mysql.password", input);
+                    if (okMysql && okCfg) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật MySQL Password thành công!");
+                    }
                     break;
+                }
 
                 case "CONTAINER_TITLE_BANK":
-                    CommentPreservingConfigWriter.updateKey(configFile, "gui.title-bank", input);
-                    plugin.getConfig().set("gui.title-bank", input);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Tiêu đề GUI /napbank: " + input);
+                    if (persistSingleConfigKey(player, configFile, "gui.title-bank", input)) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Tiêu đề GUI /napbank: " + input);
+                    }
                     break;
 
                 case "CONTAINER_TITLE_CARD":
-                    CommentPreservingConfigWriter.updateKey(configFile, "gui.title-card", input);
-                    plugin.getConfig().set("gui.title-card", input);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Tiêu đề GUI /napthe: " + input);
+                    if (persistSingleConfigKey(player, configFile, "gui.title-card", input)) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Tiêu đề GUI /napthe: " + input);
+                    }
                     break;
 
                 case "REWARD_CMD_BANK":
                 case "REWARD_FALLBACK_BANK":
-                    CommentPreservingConfigWriter.updateKey(configFile, "reward-command-bank", input);
-                    plugin.getConfig().set("reward-command-bank", input);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Lệnh thưởng Bank dự phòng: §e" + input);
+                    if (persistSingleConfigKey(player, configFile, "reward-command-bank", input)) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Lệnh thưởng Bank dự phòng: §e" + input);
+                    }
                     break;
 
                 case "REWARD_CMD_CARD":
                 case "REWARD_FALLBACK_CARD":
-                    CommentPreservingConfigWriter.updateKey(configFile, "reward-command-card", input);
-                    plugin.getConfig().set("reward-command-card", input);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Lệnh thưởng Thẻ Cào dự phòng: §e" + input);
+                    if (persistSingleConfigKey(player, configFile, "reward-command-card", input)) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Lệnh thưởng Thẻ Cào dự phòng: §e" + input);
+                    }
                     break;
 
                 case "REWARD_SOUND_NAME":
-                    CommentPreservingConfigWriter.updateKey(configFile, "effects.sound-name", input);
-                    plugin.getConfig().set("effects.sound-name", input);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Sound ID: §e" + input);
+                    if (persistSingleConfigKey(player, configFile, "effects.sound-name", input)) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Sound ID: §e" + input);
+                    }
                     break;
 
                 case "REWARD_NOTIF_MSG":
-                    CommentPreservingConfigWriter.updateKey(configFile, "effects.notification-message", input);
-                    plugin.getConfig().set("effects.notification-message", input);
-                    player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Tin nhắn chúc mừng: §f" + input);
+                    if (persistSingleConfigKey(player, configFile, "effects.notification-message", input)) {
+                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Tin nhắn chúc mừng: §f" + input);
+                    }
                     break;
 
                 case "CUSTOM_RESET_DAYS":
@@ -386,8 +429,9 @@ public class ChatInputPromptManager {
                             return;
                         }
                         PlayerCooldownManager.getInstance().setQrMapSeconds(sec);
-                        writeDual(configFile, "cooldown.qr-map-seconds", "cooldown.qr", sec);
-                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Cooldown QR Map: §e" + (sec == 0 ? "TẮT" : sec + " giây"));
+                        if (writeDual(player, configFile, "cooldown.qr-map-seconds", "cooldown.qr", sec)) {
+                            player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Cooldown QR Map: §e" + (sec == 0 ? "TẮT" : sec + " giây"));
+                        }
                     } catch (NumberFormatException e) {
                         player.sendMessage("§c[Paybot Setup] ✗ Vui lòng chỉ nhập số nguyên >= 0!");
                         activeSessions.put(player.getUniqueId(), session);
@@ -404,8 +448,9 @@ public class ChatInputPromptManager {
                             return;
                         }
                         PlayerCooldownManager.getInstance().setCardSubmitSeconds(sec);
-                        writeDual(configFile, "cooldown.card-submit-seconds", "cooldown.card", sec);
-                        player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Cooldown nạp thẻ: §e" + (sec == 0 ? "TẮT" : sec + " giây"));
+                        if (writeDual(player, configFile, "cooldown.card-submit-seconds", "cooldown.card", sec)) {
+                            player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Cooldown nạp thẻ: §e" + (sec == 0 ? "TẮT" : sec + " giây"));
+                        }
                     } catch (NumberFormatException e) {
                         player.sendMessage("§c[Paybot Setup] ✗ Vui lòng chỉ nhập số nguyên >= 0!");
                         activeSessions.put(player.getUniqueId(), session);
@@ -468,66 +513,102 @@ public class ChatInputPromptManager {
     private boolean handleDynamicPrefixes(Player player, String promptKey, String input, File configFile) {
         if (promptKey.startsWith("REWARD_DENOM_BANK_")) {
             String denomStr = promptKey.substring("REWARD_DENOM_BANK_".length());
-            String key = "denom-rewards-bank." + denomStr + ".cmd";
-            CommentPreservingConfigWriter.updateKey(configFile, key, input);
-            plugin.getConfig().set(key, input);
-            player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Lệnh thưởng Bank " + denomStr + " VNĐ: §b" + input);
+            String base = "denom-rewards-bank." + denomStr;
+            Map<String, Object> updates = new LinkedHashMap<>();
+            updates.put(base + ".cmd", input);
+            if (plugin.getConfig().contains(base + ".cmds")) {
+                updates.put(base + ".cmds", java.util.Collections.emptyList());
+            }
+            if (persistConfigKeys(player, configFile, updates)) {
+                plugin.getConfig().set(base + ".cmds", null);
+                player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Lệnh thưởng Bank " + denomStr + " VNĐ: §b" + input);
+            }
             return true;
         }
         if (promptKey.startsWith("REWARD_DENOM_CARD_")) {
             String denomStr = promptKey.substring("REWARD_DENOM_CARD_".length());
-            String key = "denom-rewards-card." + denomStr + ".cmd";
-            CommentPreservingConfigWriter.updateKey(configFile, key, input);
-            plugin.getConfig().set(key, input);
-            player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Lệnh thưởng Thẻ " + denomStr + " VNĐ: §b" + input);
+            String base = "denom-rewards-card." + denomStr;
+            Map<String, Object> updates = new LinkedHashMap<>();
+            updates.put(base + ".cmd", input);
+            if (plugin.getConfig().contains(base + ".cmds")) {
+                updates.put(base + ".cmds", java.util.Collections.emptyList());
+            }
+            if (persistConfigKeys(player, configFile, updates)) {
+                plugin.getConfig().set(base + ".cmds", null);
+                player.sendMessage("§a[Paybot Setup] §f✓ Đã cập nhật Lệnh thưởng Thẻ " + denomStr + " VNĐ: §b" + input);
+            }
             return true;
         }
         if (promptKey.startsWith("CUSTOM_NAME_TELCO_")) {
             String telco = PaybotMenuSpec.normalizeTelcoKey(promptKey.substring("CUSTOM_NAME_TELCO_".length()));
-            CommentPreservingConfigWriter.updateKey(configFile, "custom-name.enabled", true);
-            CommentPreservingConfigWriter.updateKey(configFile, "custom-name.telco." + telco, input);
-            plugin.getConfig().set("custom-name.enabled", true);
-            plugin.getConfig().set("custom-name.telco." + telco, input);
-            player.sendMessage("§a[Paybot Setup] §f✓ Đã đổi Tên hiển thị nhà mạng §e" + telco + "§f: " + input);
+            Map<String, Object> updates = new LinkedHashMap<>();
+            updates.put("custom-name.enabled", true);
+            updates.put("custom-name.telco." + telco, input);
+            if (persistConfigKeys(player, configFile, updates)) {
+                player.sendMessage("§a[Paybot Setup] §f✓ Đã đổi Tên hiển thị nhà mạng §e" + telco + "§f: " + input);
+            }
             return true;
         }
         if (promptKey.startsWith("CUSTOM_LORE_TELCO_")) {
             String telco = PaybotMenuSpec.normalizeTelcoKey(promptKey.substring("CUSTOM_LORE_TELCO_".length()));
             List<String> loreLines = Arrays.asList(input.split("(?:;;|§§|;)"));
-            CommentPreservingConfigWriter.updateKey(configFile, "custom-lore.enabled", true);
-            plugin.getConfig().set("custom-lore.enabled", true);
-            plugin.getConfig().set("custom-lore.telco." + telco, loreLines);
-            plugin.saveConfig();
-            player.sendMessage("§a[Paybot Setup] §f✓ Đã lưu Lore nhà mạng §e" + telco + " §f(§a" + loreLines.size() + " dòng§f).");
+            Map<String, Object> updates = new LinkedHashMap<>();
+            updates.put("custom-lore.enabled", true);
+            updates.put("custom-lore.telco." + telco, loreLines);
+            if (persistConfigKeys(player, configFile, updates)) {
+                player.sendMessage("§a[Paybot Setup] §f✓ Đã lưu Lore nhà mạng §e" + telco + " §f(§a" + loreLines.size() + " dòng§f).");
+            }
             return true;
         }
         if (promptKey.startsWith("CUSTOM_NAME_BANK_")) {
             String denom = promptKey.substring("CUSTOM_NAME_BANK_".length());
-            CommentPreservingConfigWriter.updateKey(configFile, "custom-name.enabled", true);
-            CommentPreservingConfigWriter.updateKey(configFile, "custom-name.bank." + denom, input);
-            plugin.getConfig().set("custom-name.enabled", true);
-            plugin.getConfig().set("custom-name.bank." + denom, input);
-            player.sendMessage("§a[Paybot Setup] §f✓ Đã đổi Tên hiển thị Bank §e" + denom + "§f: " + input);
+            Map<String, Object> updates = new LinkedHashMap<>();
+            updates.put("custom-name.enabled", true);
+            updates.put("custom-name.bank." + denom, input);
+            if (persistConfigKeys(player, configFile, updates)) {
+                player.sendMessage("§a[Paybot Setup] §f✓ Đã đổi Tên hiển thị Bank §e" + denom + "§f: " + input);
+            }
             return true;
         }
         if (promptKey.startsWith("CUSTOM_LORE_BANK_")) {
             String denom = promptKey.substring("CUSTOM_LORE_BANK_".length());
             List<String> loreLines = Arrays.asList(input.split("(?:;;|§§|;)"));
-            CommentPreservingConfigWriter.updateKey(configFile, "custom-lore.enabled", true);
-            plugin.getConfig().set("custom-lore.enabled", true);
-            plugin.getConfig().set("custom-lore.bank." + denom, loreLines);
-            plugin.saveConfig();
-            player.sendMessage("§a[Paybot Setup] §f✓ Đã lưu Lore Bank §e" + denom + " §f(§a" + loreLines.size() + " dòng§f).");
+            Map<String, Object> updates = new LinkedHashMap<>();
+            updates.put("custom-lore.enabled", true);
+            updates.put("custom-lore.bank." + denom, loreLines);
+            if (persistConfigKeys(player, configFile, updates)) {
+                player.sendMessage("§a[Paybot Setup] §f✓ Đã lưu Lore Bank §e" + denom + " §f(§a" + loreLines.size() + " dòng§f).");
+            }
             return true;
         }
         return false;
     }
 
-    private void writeDual(File cfg, String primaryKey, String legacyKey, Object val) {
-        CommentPreservingConfigWriter.updateKey(cfg, primaryKey, val);
-        CommentPreservingConfigWriter.updateKey(cfg, legacyKey, val);
-        plugin.getConfig().set(primaryKey, val);
-        plugin.getConfig().set(legacyKey, val);
+    private boolean writeDual(Player player, File cfg, String primaryKey, String legacyKey, Object val) {
+        Map<String, Object> updates = new LinkedHashMap<>();
+        updates.put(primaryKey, val);
+        updates.put(legacyKey, val);
+        return persistConfigKeys(player, cfg, updates);
+    }
+
+    private boolean persistSingleConfigKey(Player player, File cfg, String key, Object val) {
+        Map<String, Object> updates = new LinkedHashMap<>();
+        updates.put(key, val);
+        return persistConfigKeys(player, cfg, updates);
+    }
+
+    private boolean persistConfigKeys(Player player, File cfg, Map<String, Object> updates) {
+        boolean saved = CommentPreservingConfigWriter.updateKeys(cfg, updates);
+        if (!saved) {
+            if (player != null) {
+                player.sendMessage("§c[Paybot Setup] ✗ Không thể ghi cấu hình xuống config.yml — kiểm tra quyền ghi file hoặc console!");
+            }
+            return false;
+        }
+        for (Map.Entry<String, Object> e : updates.entrySet()) {
+            plugin.getConfig().set(e.getKey(), e.getValue());
+        }
+        return true;
     }
 
     public static class PromptSession {

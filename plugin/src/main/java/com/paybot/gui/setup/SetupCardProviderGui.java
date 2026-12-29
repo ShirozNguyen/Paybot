@@ -3,6 +3,7 @@ package com.paybot.gui.setup;
 import com.paybot.PayBotPlugin;
 import com.paybot.commands.DynamicPaymentCommandRegistry;
 import com.paybot.compat.SafeItemFallbackResolver;
+import com.paybot.core.config.ConfigValueResolver;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
@@ -38,16 +39,24 @@ public class SetupCardProviderGui implements InventoryHolder {
         }
 
         boolean cardOn = DynamicPaymentCommandRegistry.getInstance().isCardEnabled();
-        String site = plugin.getConfig().getString("card.partner-url",
-                plugin.getConfig().getString("card-api.site", "thesieure.com"));
-        String partnerId = plugin.getConfig().getString("card.partner-id",
-                plugin.getConfig().getString("card-api.partner-id", "(Chưa đặt)"));
-        if (partnerId.isEmpty()) partnerId = "(Chưa đặt)";
-        String partnerKey = plugin.getConfig().getString("card.partner-key",
-                plugin.getConfig().getString("card-api.partner-key", ""));
-        String displayKey = partnerKey.length() > 6 ? partnerKey.substring(0, 3) + "••••••" : "(Chưa đặt)";
-        String channelId = plugin.getConfig().getString("discord.notify-channel-id", "(Chưa đặt)");
-        if (channelId.isEmpty()) channelId = "(Chưa đặt)";
+        String site = ConfigValueResolver.resolveCardSite(
+                plugin.getConfig().getString("card.site", ""),
+                plugin.getConfig().getString("card.partner-url", ""),
+                plugin.getConfig().getString("card-api.site", ""),
+                "thesieure.com");
+        String rawPartnerId = ConfigValueResolver.resolveCardPartnerId(
+                plugin.getConfig().getString("card.partner-id", ""),
+                plugin.getConfig().getString("card-api.partner-id", ""),
+                "");
+        String partnerId = ConfigValueResolver.firstNonBlank(ConfigValueResolver.UNSET_LABEL, rawPartnerId);
+        String partnerKey = ConfigValueResolver.resolveCardPartnerKey(
+                plugin.getConfig().getString("card.partner-key", ""),
+                plugin.getConfig().getString("card-api.partner-key", ""),
+                "");
+        String displayKey = ConfigValueResolver.maskSecret(partnerKey, 3, 0, ConfigValueResolver.UNSET_LABEL);
+        String channelId = ConfigValueResolver.firstNonBlank(
+                ConfigValueResolver.UNSET_LABEL,
+                plugin.getConfig().getString("discord.notify-channel-id", ""));
 
         String dyeItem = cardOn ? "lime_dye" : "gray_dye";
         inventory.setItem(10, createGuiItem(dyeItem, "ink_sack", "wool",

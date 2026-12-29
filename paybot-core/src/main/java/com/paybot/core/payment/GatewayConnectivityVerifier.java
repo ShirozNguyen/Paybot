@@ -1,23 +1,27 @@
 package com.paybot.core.payment;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
+import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 /**
  * Live connectivity verifiers for SePay API and Card Exchange Gateways.
- * Properly closes all HTTP streams and supports legacy Gson fallback.
+ * Properly closes all HTTP streams and maintains compile/runtime compatibility
+ * across Gson 2.8.0 through 2.11.0 and Java 17 through 25.
  *
- * @version 1.0.0
+ * @version 1.1.0
  */
 public final class GatewayConnectivityVerifier {
+
+    private static final Gson GSON = new Gson();
 
     public static final class VerificationResult {
         private final boolean success;
@@ -53,7 +57,7 @@ public final class GatewayConnectivityVerifier {
         String base = sandbox ? "https://my.dev.sepay.vn" : "https://my.sepay.vn";
         HttpURLConnection conn = null;
         try {
-            URL url = new URL(base + "/userapi/transactions/list?limit=1");
+            URL url = URI.create(base + "/userapi/transactions/list?limit=1").toURL();
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(8000);
@@ -96,7 +100,7 @@ public final class GatewayConnectivityVerifier {
         }
         HttpURLConnection conn = null;
         try {
-            URL url = new URL(endpointUrl.trim());
+            URL url = URI.create(endpointUrl.trim()).toURL();
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(8000);
@@ -118,15 +122,12 @@ public final class GatewayConnectivityVerifier {
         }
     }
 
-    @SuppressWarnings("deprecation")
     public static JsonElement parseJsonSafe(String json) {
         if (json == null || json.trim().isEmpty()) {
             return null;
         }
         try {
-            return JsonParser.parseString(json);
-        } catch (NoSuchMethodError legacyGson) {
-            return new JsonParser().parse(json);
+            return GSON.fromJson(json, JsonElement.class);
         } catch (Exception malformed) {
             return null;
         }

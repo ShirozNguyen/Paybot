@@ -147,7 +147,9 @@ public class LocalOrderManager {
         o.status      = BANK_PENDING;
         o.createdAt   = System.currentTimeMillis();
         bankOrders.put(invoiceId, o);
-        db.upsertBankOrder(invoiceId, playerName, amount, BANK_PENDING, o.createdAt, 0);
+        if (!db.upsertBankOrder(invoiceId, playerName, amount, BANK_PENDING, o.createdAt, 0)) {
+            plugin.getLogger().severe("[Paybot] CRITICAL: Failed to persist bank order #" + invoiceId + " to database!");
+        }
         plugin.getLogManager().logBank(playerName, amount, invoiceId,
                 LogManager.bankStatusLabel(BANK_PENDING));
     }
@@ -156,7 +158,9 @@ public class LocalOrderManager {
         BankOrder o = bankOrders.get(invoiceId);
         if (o == null) return;
         o.status = newStatus;
-        db.updateBankStatus(invoiceId, newStatus);
+        if (!db.updateBankStatus(invoiceId, newStatus)) {
+            plugin.getLogger().severe("[Paybot] CRITICAL: Failed to persist bank status '" + newStatus + "' for #" + invoiceId + "!");
+        }
         plugin.getLogManager().logBank(o.playerName, o.amount, invoiceId,
                 LogManager.bankStatusLabel(newStatus));
     }
@@ -250,8 +254,10 @@ public class LocalOrderManager {
         o.status       = CARD_PROCESSING;
         o.createdAt    = System.currentTimeMillis();
         cardOrders.put(requestId, o);
-        db.upsertCardOrder(requestId, playerName, telco, denom, cardCode, cardSerial,
-                CARD_PROCESSING, "", o.createdAt, 0, 0);
+        if (!db.upsertCardOrder(requestId, playerName, telco, denom, cardCode, cardSerial,
+                CARD_PROCESSING, "", o.createdAt, 0, 0)) {
+            plugin.getLogger().severe("[Paybot] CRITICAL: Failed to persist card order #" + requestId + " to database!");
+        }
         plugin.getLogManager().logCard(playerName, denom, cardCode, cardSerial,
                 requestId, LogManager.cardStatusLabel(CARD_PROCESSING));
     }
@@ -261,7 +267,9 @@ public class LocalOrderManager {
         if (o == null) return;
         o.status  = newStatus;
         o.message = message != null ? message : "";
-        db.updateCardStatus(requestId, newStatus, o.message);
+        if (!db.updateCardStatus(requestId, newStatus, o.message)) {
+            plugin.getLogger().severe("[Paybot] CRITICAL: Failed to persist card status '" + newStatus + "' for #" + requestId + "!");
+        }
         if (!CARD_PROCESSING.equals(newStatus)) {
             plugin.getLogManager().logCard(o.playerName, o.denom, o.cardCode, o.cardSerial,
                     requestId, LogManager.cardStatusLabel(newStatus));
@@ -348,15 +356,16 @@ public class LocalOrderManager {
 
         if (cardRetentionDays >= 0) {
             long cutoff = now - cardRetentionDays * 24L * 60 * 60 * 1000;
+            // Never prune CARD_SUCCESS ("1") or in-flight reward states; only genuinely terminal orders
             List<String> terminalStatuses = List.of(
-                    CARD_SUCCESS, CARD_WRONG_DENOM, CARD_USED,
-                    CARD_MAINTENANCE, CARD_WRONG, CARD_APPROVED);
+                    CARD_WRONG_DENOM, CARD_USED,
+                    CARD_MAINTENANCE, CARD_WRONG, CARD_APPROVED, CARD_REWARD_DONE);
             db.deleteCardOrdersBefore(cutoff, terminalStatuses);
 
             Iterator<Map.Entry<String, CardOrder>> it = cardOrders.entrySet().iterator();
             while (it.hasNext()) {
                 CardOrder o = it.next().getValue();
-                boolean terminal = !CARD_PROCESSING.equals(o.status);
+                boolean terminal = terminalStatuses.contains(o.status);
                 if (terminal && o.createdAt <= cutoff) { it.remove(); removed++; }
             }
         }

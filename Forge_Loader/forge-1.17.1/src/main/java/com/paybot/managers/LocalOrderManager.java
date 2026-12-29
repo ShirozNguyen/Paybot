@@ -294,15 +294,15 @@ public class LocalOrderManager {
 
         if (cardRetentionDays >= 0) {
             long cutoff = now - cardRetentionDays * 24L * 60 * 60 * 1000;
-            List<String> terminalStatuses = List.of(
-                    CARD_SUCCESS, CARD_WRONG_DENOM, CARD_USED,
+            List<String> terminalStatuses = Arrays.asList(
+                    CARD_WRONG_DENOM, CARD_USED,
                     CARD_MAINTENANCE, CARD_WRONG, CARD_APPROVED);
             db.deleteCardOrdersBefore(cutoff, terminalStatuses);
 
             Iterator<Map.Entry<String, CardOrder>> it = cardOrders.entrySet().iterator();
             while (it.hasNext()) {
                 CardOrder o = it.next().getValue();
-                boolean terminal = !CARD_PROCESSING.equals(o.status);
+                boolean terminal = terminalStatuses.contains(o.status);
                 if (terminal && o.createdAt <= cutoff) { it.remove(); removed++; }
             }
         }

@@ -281,13 +281,18 @@ public class SetupManager {
             }
             case CARD_PARTNER_KEY -> {
                 String site = s.apiSite;
+                boolean configured = !s.partnerId.isEmpty() && !input.isEmpty();
+                mod.getConfig().set("card-api.partner-id",                s.partnerId);
+                mod.getConfig().set("card.partner-id",                    s.partnerId);
                 mod.getConfig().set("card-api.partner-key",               input);
+                mod.getConfig().set("card.partner-key",                   input);
                 mod.getConfig().set("card-api-sites." + site + ".partner-id",  s.partnerId);
                 mod.getConfig().set("card-api-sites." + site + ".partner-key", input);
                 mod.getConfig().set("card-api.site",        site);
                 mod.getConfig().set("card.site",            site);
-                mod.getConfig().set("card-api.configured",  !s.partnerId.isEmpty() && !input.isEmpty());
-                mod.getConfig().set("card.configured",      !s.partnerId.isEmpty() && !input.isEmpty());
+                mod.getConfig().set("card.partner-url",     site);
+                mod.getConfig().set("card-api.configured",  configured);
+                mod.getConfig().set("card.configured",      configured);
                 mod.getConfig().save();
                 s.step = Step.CARD_CHANNEL_ID;
                 player.sendSystemMessage(Component.literal("§a[PayBot] §a✓ Đã lưu Partner Key!"));

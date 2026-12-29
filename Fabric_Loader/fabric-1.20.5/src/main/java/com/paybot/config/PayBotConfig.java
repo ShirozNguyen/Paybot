@@ -1,6 +1,7 @@
 package com.paybot.config;
 
 import com.paybot.PayBotMod;
+import com.paybot.core.config.CommentPreservingYamlWriter;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.Yaml;
 
@@ -27,6 +28,18 @@ public class PayBotConfig {
     private final Path configPath;
     private Map<String, Object> data = new LinkedHashMap<>();
     private final Yaml yaml;
+    private volatile long lastSavedMtime = 0L;
+
+    public long getLastSavedMtime() {
+        return lastSavedMtime;
+    }
+
+    private void recordSavedMtime() {
+        long mtime = configPath.toFile().lastModified();
+        if (mtime > 0L) {
+            this.lastSavedMtime = mtime;
+        }
+    }
 
     /** v5.0.5 [Part 18]: getter cho watcher 10s ở PayBotMod dùng check mtime file. */
     public Path getConfigPath() {
@@ -45,7 +58,7 @@ public class PayBotConfig {
     // ─── Load / Save ──────────────────────────────────────────────────────────
 
     @SuppressWarnings("unchecked")
-    public void load() {
+    public synchronized void load() {
         try {
             Files.createDirectories(configPath.getParent());
             if (Files.exists(configPath)) {
@@ -195,13 +208,37 @@ public class PayBotConfig {
     }
 
     public synchronized void save() {
-        try {
-            Files.createDirectories(configPath.getParent());
-            try (Writer w = new OutputStreamWriter(Files.newOutputStream(configPath), StandardCharsets.UTF_8)) {
-                yaml.dump(data, w);
+        synchronized (CommentPreservingYamlWriter.getFileLock()) {
+            Path tempFile = null;
+            try {
+                Path parent = configPath.getParent();
+                if (parent != null) {
+                    Files.createDirectories(parent);
+                    tempFile = Files.createTempFile(parent, ".paybot-cfg-", ".tmp");
+                } else {
+                    tempFile = Files.createTempFile(".paybot-cfg-", ".tmp");
+                }
+                try (Writer w = new OutputStreamWriter(Files.newOutputStream(tempFile), StandardCharsets.UTF_8)) {
+                    yaml.dump(data, w);
+                }
+                moveAtomically(tempFile, configPath);
+                tempFile = null;
+                recordSavedMtime();
+            } catch (Exception e) {
+                PayBotMod.LOGGER.error("[Paybot] Failed to save config: " + e.getMessage());
+            } finally {
+                if (tempFile != null) {
+                    try { Files.deleteIfExists(tempFile); } catch (IOException ignored) {}
+                }
             }
-        } catch (Exception e) {
-            PayBotMod.LOGGER.error("[PayBot] Lỗi lưu config: " + e.getMessage());
+        }
+    }
+
+    private static void moveAtomically(Path source, Path target) throws IOException {
+        try {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException fallback) {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
@@ -288,7 +325,7 @@ public class PayBotConfig {
 
     // ─── Internal ─────────────────────────────────────────────────────────────
 
-    public Object get(String path) {
+    public synchronized Object get(String path) {
         String[] parts = path.split("\\.");
         Object node = data;
         for (String part : parts) {
@@ -362,6 +399,11 @@ public class PayBotConfig {
         cfg.put("sepay", sepay);
 
         // ── Card API ─────────────────────────────────────────────────────────
+        Map<String, Object> card = new LinkedHashMap<>();
+        card.put("enabled", true); card.put("site", ""); card.put("partner-url", "");
+        card.put("partner-id", ""); card.put("partner-key", ""); card.put("configured", false);
+        cfg.put("card", card);
+
         Map<String, Object> cardApi = new LinkedHashMap<>();
         cardApi.put("site",""); cardApi.put("partner-id",""); cardApi.put("partner-key",""); cardApi.put("configured",false);
         cfg.put("card-api", cardApi);
@@ -464,7 +506,7 @@ public class PayBotConfig {
      */
     public synchronized int[] sync() {
         try (InputStream tplStream = PayBotConfig.class.getResourceAsStream("/config-template.yml")) {
-            if (tplStream == null || !Files.exists(configPath)) return new int[]{0, 0};
+            if (tplStream == null || !Files.exists(configPath) || Files.size(configPath) == 0L) return new int[]{0, 0};
 
             List<List<String>> tplBlocks = new ArrayList<>();
             Set<String> tplKeys = new LinkedHashSet<>();
@@ -523,11 +565,26 @@ public class PayBotConfig {
 
             if (added > 0 || removed > 0) {
                 keptLines.addAll(toAppend);
-                try (java.io.PrintWriter pw = new java.io.PrintWriter(
-                        new java.io.FileWriter(configPath.toFile(), false))) {
-                    for (String line : keptLines) pw.println(line);
+                synchronized (CommentPreservingYamlWriter.getFileLock()) {
+                    Path parent = configPath.getParent();
+                    Path tempFile = (parent != null)
+                            ? Files.createTempFile(parent, ".paybot-sync-", ".tmp")
+                            : Files.createTempFile(".paybot-sync-", ".tmp");
+                    try {
+                        try (PrintWriter pw = new PrintWriter(new OutputStreamWriter(
+                                Files.newOutputStream(tempFile), StandardCharsets.UTF_8))) {
+                            for (String line : keptLines) pw.println(line);
+                        }
+                        moveAtomically(tempFile, configPath);
+                        tempFile = null;
+                        recordSavedMtime();
+                    } finally {
+                        if (tempFile != null) {
+                            try { Files.deleteIfExists(tempFile); } catch (IOException ignored) {}
+                        }
+                    }
                 }
-                load(); // reload lại in-memory sau khi ghi file
+                load();
             }
             return new int[]{added, removed};
         } catch (Exception e) {
@@ -630,8 +687,24 @@ public class PayBotConfig {
 
             if (added > 0 || commentsRestored) {
                 updatedLines.addAll(toAppend);
-                try (PrintWriter pw = new PrintWriter(new OutputStreamWriter(Files.newOutputStream(configPath), StandardCharsets.UTF_8))) {
-                    for (String line : updatedLines) pw.println(line);
+                synchronized (CommentPreservingYamlWriter.getFileLock()) {
+                    Path parent = configPath.getParent();
+                    Path tempFile = (parent != null)
+                            ? Files.createTempFile(parent, ".paybot-tpl-", ".tmp")
+                            : Files.createTempFile(".paybot-tpl-", ".tmp");
+                    try {
+                        try (PrintWriter pw = new PrintWriter(new OutputStreamWriter(
+                                Files.newOutputStream(tempFile), StandardCharsets.UTF_8))) {
+                            for (String line : updatedLines) pw.println(line);
+                        }
+                        moveAtomically(tempFile, configPath);
+                        tempFile = null;
+                        recordSavedMtime();
+                    } finally {
+                        if (tempFile != null) {
+                            try { Files.deleteIfExists(tempFile); } catch (IOException ignored) {}
+                        }
+                    }
                 }
                 return true;
             }

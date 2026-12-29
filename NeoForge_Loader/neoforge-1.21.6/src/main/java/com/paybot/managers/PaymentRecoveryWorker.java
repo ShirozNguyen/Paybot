@@ -61,7 +61,10 @@ public class PaymentRecoveryWorker {
             if (mod.getDatabaseManager() != null) {
                 int reverted = mod.getDatabaseManager().revertProcessingOfflineRewards();
                 if (reverted > 0) {
-                    PayBotMod.LOGGER.info("[PayBot-Recovery] Đã phục hồi " + reverted + " phần thưởng offline kẹt về PENDING.");
+                    if (mod.getOfflineRewardManager() != null) {
+                        mod.getOfflineRewardManager().reloadPendingCache();
+                    }
+                    PayBotMod.LOGGER.info("[PayBot-Recovery] Reverted " + reverted + " stuck offline reward(s) back to PENDING.");
                 }
             }
         } catch (Exception e) {
@@ -91,9 +94,18 @@ public class PaymentRecoveryWorker {
                             continue;
                         }
 
-                        PayBotMod.LOGGER.info("[PayBot-Recovery] Tự động giao bù đơn bank kẹt: #" + o.invoiceId + " cho " + o.playerName);
+                        if (!LocalOrderManager.BANK_REWARD_PROCESSING.equals(o.status)
+                                && !mod.getLocalOrderManager().claimBankOrderForReward(o.invoiceId)) {
+                            continue;
+                        }
+                        PayBotMod.LOGGER.info("[PayBot-Recovery] Re-dispatching stuck bank order #" + o.invoiceId + " for " + o.playerName);
                         mod.runOnMainThread(() -> {
-                            boolean wasOnline = mod.dispatchOrQueueReward(
+                            if (mod.getRewardDeliveryLedger() != null
+                                    && mod.getRewardDeliveryLedger().hasDelivered("bank", o.invoiceId, rewardHash)) {
+                                mod.getLocalOrderManager().updateBankStatus(o.invoiceId, LocalOrderManager.BANK_APPROVED);
+                                return;
+                            }
+                            mod.dispatchOrQueueReward(
                                     o.invoiceId, o.playerName, rewardCmds, rewardAmt,
                                     String.valueOf(o.amount), "bank");
                             mod.getLocalOrderManager().updateBankStatus(o.invoiceId, LocalOrderManager.BANK_APPROVED);
@@ -131,9 +143,18 @@ public class PaymentRecoveryWorker {
                             continue;
                         }
 
-                        PayBotMod.LOGGER.info("[PayBot-Recovery] Tự động giao bù đơn thẻ kẹt: #" + o.requestId + " cho " + o.playerName);
+                        if (!LocalOrderManager.CARD_REWARD_PROCESSING.equals(o.status)
+                                && !mod.getLocalOrderManager().claimCardOrderForReward(o.requestId)) {
+                            continue;
+                        }
+                        PayBotMod.LOGGER.info("[PayBot-Recovery] Re-dispatching stuck card order #" + o.requestId + " for " + o.playerName);
                         mod.runOnMainThread(() -> {
-                            boolean wasOnline = mod.dispatchOrQueueReward(
+                            if (mod.getRewardDeliveryLedger() != null
+                                    && mod.getRewardDeliveryLedger().hasDelivered("card", o.requestId, rewardHash)) {
+                                mod.getLocalOrderManager().updateCardStatus(o.requestId, LocalOrderManager.CARD_APPROVED, o.message);
+                                return;
+                            }
+                            mod.dispatchOrQueueReward(
                                     o.requestId, o.playerName, rewardCmds, rewardAmt,
                                     String.valueOf(o.denom), "card");
                             mod.getLocalOrderManager().updateCardStatus(o.requestId, LocalOrderManager.CARD_APPROVED, o.message);

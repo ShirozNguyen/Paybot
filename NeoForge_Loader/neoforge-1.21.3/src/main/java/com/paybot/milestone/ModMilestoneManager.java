@@ -121,15 +121,39 @@ public final class ModMilestoneManager {
         workerPool.submit(() -> {
             try {
                 int cycleId = dbService.getCurrentCycleId();
-                List<String> pending = dbService.pollOfflineRewards(playerName, cycleId);
-                if (!pending.isEmpty()) {
-                    PayBotMod.LOGGER.info("[PayBot] Đang trao bù {} phần thưởng mốc offline cho: {}", pending.size(), playerName);
-                    for (String cmd : pending) {
-                        dispatchConsoleCommand(cmd);
+                Map<Integer, String> pending = dbService.peekOfflineRewards(playerName, cycleId);
+                if (pending.isEmpty()) return;
+                MinecraftServer srv = this.server;
+                if (srv == null) return;
+                srv.execute(() -> {
+                    if (srv.getPlayerList() == null || srv.getPlayerList().getPlayerByName(playerName) == null) {
+                        return;
                     }
-                }
+                    List<Integer> deliveredIds = new ArrayList<>();
+                    PayBotMod.LOGGER.info("[PayBot] Delivering {} offline milestone reward(s) to: {}", pending.size(), playerName);
+                    for (Map.Entry<Integer, String> entry : pending.entrySet()) {
+                        String cmd = entry.getValue();
+                        if (cmd != null && !cmd.trim().isEmpty()) {
+                            try {
+                                srv.getCommands().getDispatcher().execute(cmd, srv.createCommandSourceStack());
+                                deliveredIds.add(entry.getKey());
+                            } catch (Throwable t) {
+                                PayBotMod.LOGGER.warn("[PayBot] Failed to execute offline milestone command [{}]: {}", cmd, t.getMessage());
+                            }
+                        } else {
+                            deliveredIds.add(entry.getKey());
+                        }
+                    }
+                    if (!deliveredIds.isEmpty()) {
+                        if (workerPool != null && !workerPool.isShutdown()) {
+                            workerPool.submit(() -> dbService.deleteOfflineRewardsByIds(deliveredIds));
+                        } else {
+                            dbService.deleteOfflineRewardsByIds(deliveredIds);
+                        }
+                    }
+                });
             } catch (Throwable t) {
-                PayBotMod.LOGGER.warn("[PayBot] Lỗi trao quà mốc offline cho {}: {}", playerName, t.getMessage());
+                PayBotMod.LOGGER.warn("[PayBot] Failed to deliver offline milestone rewards for {}: {}", playerName, t.getMessage());
             }
         });
     }
@@ -175,7 +199,17 @@ public final class ModMilestoneManager {
 
     public synchronized void shutdown() {
         if (resetScheduler != null) resetScheduler.stop();
-        if (workerPool != null && !workerPool.isShutdown()) workerPool.shutdownNow();
+        if (workerPool != null && !workerPool.isShutdown()) {
+            workerPool.shutdown();
+            try {
+                if (!workerPool.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                    workerPool.shutdownNow();
+                }
+            } catch (InterruptedException e) {
+                workerPool.shutdownNow();
+                Thread.currentThread().interrupt();
+            }
+        }
         if (dbService != null) dbService.close();
     }
 }

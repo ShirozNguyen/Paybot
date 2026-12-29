@@ -3,6 +3,7 @@ package com.paybot.gui.setup;
 import com.paybot.PayBotPlugin;
 import com.paybot.commands.DynamicPaymentCommandRegistry;
 import com.paybot.compat.SafeItemFallbackResolver;
+import com.paybot.core.config.ConfigValueResolver;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
@@ -38,24 +39,26 @@ public class SetupSePayGui implements InventoryHolder {
         }
 
         boolean bankOn = DynamicPaymentCommandRegistry.getInstance().isBankEnabled();
-        String token = plugin.getConfig().getString("sepay.api-token",
+        String token = ConfigValueResolver.firstNonBlank("",
+                plugin.getConfig().getString("sepay.api-token", ""),
                 plugin.getConfig().getString("sepay-api.api-token", ""));
-        String displayToken = token.length() > 8
-                ? token.substring(0, 4) + "••••••••" + token.substring(token.length() - 4)
-                : "(Chưa đặt)";
-        String stk = plugin.getConfig().getString("sepay.account-number",
-                plugin.getConfig().getString("sepay-api.bank-account-number", "(Chưa đặt)"));
-        if (stk.isEmpty()) stk = "(Chưa đặt)";
-        String bank = plugin.getConfig().getString("sepay.bank-name",
-                plugin.getConfig().getString("sepay-api.bank-short-name", "MBBank"));
-        if (bank.isEmpty()) bank = "MBBank";
-        String prefix = plugin.getConfig().getString("sepay.prefix",
-                plugin.getConfig().getString("transfer-content.prefix", "NAP"));
+        String displayToken = ConfigValueResolver.maskSecret(token, 4, 4, ConfigValueResolver.UNSET_LABEL);
+        String stk = ConfigValueResolver.firstNonBlank(ConfigValueResolver.UNSET_LABEL,
+                plugin.getConfig().getString("sepay.account-number", ""),
+                plugin.getConfig().getString("sepay.bank-account", ""),
+                plugin.getConfig().getString("sepay-api.bank-account-number", ""));
+        String bank = ConfigValueResolver.firstNonBlank("MBBank",
+                plugin.getConfig().getString("sepay.bank-name", ""),
+                plugin.getConfig().getString("sepay-api.bank-short-name", ""));
+        String prefix = ConfigValueResolver.firstNonBlank("NAP",
+                plugin.getConfig().getString("sepay.prefix", ""),
+                plugin.getConfig().getString("transfer-content.prefix", ""));
         int poll = plugin.getConfig().getInt("sepay.poll-interval-seconds",
                 plugin.getConfig().getInt("sepay-api.poll-interval-seconds", 10));
         String pollStr = poll >= 60 ? (poll / 60) + " phút" : poll + " giây";
-        String template = plugin.getConfig().getString("sepay.qr-template",
-                plugin.getConfig().getString("vietqr-template", "qr_only"));
+        String template = ConfigValueResolver.firstNonBlank("qr_only",
+                plugin.getConfig().getString("sepay.qr-template", ""),
+                plugin.getConfig().getString("vietqr-template", ""));
 
         String dyeItem = bankOn ? "lime_dye" : "gray_dye";
         inventory.setItem(10, createGuiItem(dyeItem, "ink_sack", "wool",
