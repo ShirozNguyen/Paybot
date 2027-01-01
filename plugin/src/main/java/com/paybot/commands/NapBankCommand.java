@@ -202,14 +202,14 @@ public final class NapBankCommand implements CommandExecutor {
         try {
             String bin      = resolveBankBin(bankName);
             String bankId   = (bin != null) ? bin : bankName.trim();
-            String template = plugin.getConfig().getString("vietqr-template", "qr_only").trim();
+            String template = plugin.getConfig().getString("sepay.qr-template",
+                    plugin.getConfig().getString("vietqr-template", "qr_only")).trim();
             if (template.isEmpty()) template = "qr_only";
-            return "https://img.vietqr.io/image/"
-                    + java.net.URLEncoder.encode(bankId,      "UTF-8") + "-"
-                    + java.net.URLEncoder.encode(bankAccount, "UTF-8")
-                    + "-" + java.net.URLEncoder.encode(template, "UTF-8") + ".png"
-                    + "?amount=" + amount
-                    + "&addInfo=" + java.net.URLEncoder.encode(invoiceId, "UTF-8");
+            template = com.paybot.core.qr.QrTemplateNormalizer.normalizeVietQrTemplate(template);
+            String accountName = plugin.getConfig().getString("sepay-api.account-holder-name",
+                    plugin.getConfig().getString("sepay.account-name", "")).trim();
+            return com.paybot.core.qr.VietQrMultiProviderClient.buildVietQrQuickLink(
+                    bankId, bankAccount, accountName, amount, invoiceId, template);
         } catch (Exception e) {
             return "";
         }

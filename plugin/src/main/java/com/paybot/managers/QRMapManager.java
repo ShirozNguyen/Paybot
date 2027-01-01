@@ -2,14 +2,14 @@
 package com.paybot.managers;
 
 import com.paybot.PayBotPlugin;
+import com.paybot.core.qr.QrImageCropper;
+import com.paybot.core.qr.QrTemplateNormalizer;
+import com.paybot.core.qr.VietQrMultiProviderClient;
 import com.paybot.utils.BankBinResolver;
-import com.paybot.utils.QRCanvasRenderer;
 import com.paybot.utils.QRImageEngine;
 import com.paybot.utils.SchedulerUtils;
-import com.paybot.utils.SePayQrUrlBuilder;
 import com.paybot.utils.VersionCompat;
 import com.paybot.utils.VietQREMVCoGenerator;
-import com.paybot.utils.VietQrApiClient;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
@@ -119,9 +119,6 @@ public class QRMapManager implements Listener {
         }
 
         SchedulerUtils.runAsync(plugin, () -> {
-            BufferedImage rawImage = null;
-            String usedSource = "LOCAL_VIETQR_NAPAS";
-
             String bName = (bankName != null && !bankName.isEmpty()) ? bankName :
                     plugin.getConfig().getString("sepay-api.bank-short-name",
                     plugin.getConfig().getString("sepay.bank-name", "")).trim();
@@ -132,82 +129,53 @@ public class QRMapManager implements Listener {
             String aName = (accountName != null && !accountName.isEmpty()) ? accountName :
                     plugin.getConfig().getString("sepay-api.account-holder-name",
                     plugin.getConfig().getString("sepay.account-name", "")).trim();
+            String template = QrTemplateNormalizer.normalizeVietQrTemplate(
+                    plugin.getConfig().getString("sepay.qr-template",
+                    plugin.getConfig().getString("vietqr-template", "qr_only")));
 
-            // ── LỚP 1: LOCAL VIETQR EMVCO ENGINE (0ms - Siêu nét, 100% App Ngân Hàng Quét Được) ──
+            String bin = bName.isEmpty() ? "" : BankBinResolver.resolveBin(bName);
+            String emvco = "";
             if (!bName.isEmpty() && !bAcct.isEmpty()) {
                 try {
-                    String emvco = VietQREMVCoGenerator.generate(bName, bAcct, amount, invoiceId);
-                    if (emvco != null && !emvco.isEmpty()) {
-                        rawImage = QRImageEngine.renderQR(emvco);
-                        if (rawImage != null) {
-                            usedSource = "LOCAL_VIETQR_EMVCO";
-                        }
-                    }
-                } catch (Throwable t) {
-                    NotificationManager.warn(plugin, "qr-create-fail",
-                            "[PayBot] Lớp 1 (Local VietQR EMVCo) gặp lỗi: " + t.getMessage() + " — kích hoạt Lớp 2...");
+                    String gen = VietQREMVCoGenerator.generate(bName, bAcct, amount, invoiceId);
+                    if (gen != null) emvco = gen;
+                } catch (Throwable ignored) {}
+            }
+            final String finalEmvco = emvco;
+
+            // Primary: img.vietqr.io (SVG/PNG) + 5 fallback providers + local offline safety net
+            BufferedImage renderedCanvas = VietQrMultiProviderClient.fetchQrCanvas(
+                    bin, bName, bAcct, aName, amount, invoiceId, template, finalEmvco,
+                    () -> finalEmvco.isEmpty() ? null : QRImageEngine.renderQR(finalEmvco)
+            );
+            String usedSource = VietQrMultiProviderClient.buildVietQrQuickLink(
+                    bin.isEmpty() ? bName : bin, bAcct, aName, amount, invoiceId, template);
+
+            if (renderedCanvas == null && imageUrl != null && !imageUrl.isEmpty()) {
+                BufferedImage raw = VietQrMultiProviderClient.downloadImageOrSvg(imageUrl);
+                if (raw != null) {
+                    renderedCanvas = QrImageCropper.cropAndFitTo128(raw);
+                    usedSource = imageUrl;
+                }
+            }
+            if (renderedCanvas == null && fallbackUrl != null && !fallbackUrl.isEmpty()) {
+                BufferedImage raw = VietQrMultiProviderClient.downloadImageOrSvg(fallbackUrl);
+                if (raw != null) {
+                    renderedCanvas = QrImageCropper.cropAndFitTo128(raw);
+                    usedSource = fallbackUrl;
                 }
             }
 
-            // ── LỚP 2: SEPAY DIRECT PNG API (Fallback 1) ──
-            if (rawImage == null && !bName.isEmpty() && !bAcct.isEmpty()) {
-                try {
-                    String sepayUrl = SePayQrUrlBuilder.buildUrl(bName, bAcct, amount, invoiceId);
-                    rawImage = downloadImage(sepayUrl);
-                    if (rawImage != null) {
-                        usedSource = sepayUrl;
-                        NotificationManager.log(plugin, "qr-created", "[PayBot] Lớp 2 (SePay Direct PNG) thành công: " + sepayUrl);
-                    }
-                } catch (Throwable t) {
-                    NotificationManager.warn(plugin, "qr-create-fail",
-                            "[PayBot] Lớp 2 (SePay Direct PNG) gặp lỗi: " + t.getMessage() + " — kích hoạt Lớp 3...");
-                }
-            }
-
-            // ── LỚP 3: VIETQR OFFICIAL API V2 (Fallback 2) ──
-            if (rawImage == null && !bName.isEmpty() && !bAcct.isEmpty()) {
-                try {
-                    String bin = BankBinResolver.resolveBin(bName);
-                    String emvcoApi = VietQrApiClient.fetchEmvcoString(bin, bAcct, aName, amount, invoiceId);
-                    if (emvcoApi != null && !emvcoApi.isEmpty()) {
-                        rawImage = QRImageEngine.renderQR(emvcoApi);
-                        if (rawImage != null) {
-                            usedSource = "VIETQR_API_V2";
-                            NotificationManager.log(plugin, "qr-created", "[PayBot] Lớp 3 (VietQR Official API v2) thành công.");
-                        }
-                    }
-                } catch (Throwable t) {
-                    NotificationManager.warn(plugin, "qr-create-fail",
-                            "[PayBot] Lớp 3 (VietQR Official API v2) gặp lỗi: " + t.getMessage());
-                }
-            }
-
-            // Fallback cuối cùng: tải URL từ tham số nếu các lớp trên chưa có ảnh
-            if (rawImage == null && imageUrl != null && !imageUrl.isEmpty()) {
-                try {
-                    rawImage = downloadImage(imageUrl);
-                    if (rawImage != null) usedSource = imageUrl;
-                } catch (Exception ignored) {}
-            }
-            if (rawImage == null && fallbackUrl != null && !fallbackUrl.isEmpty()) {
-                try {
-                    rawImage = downloadImage(fallbackUrl);
-                    if (rawImage != null) usedSource = fallbackUrl;
-                } catch (Exception ignored) {}
-            }
-
-            if (rawImage == null) {
+            if (renderedCanvas == null) {
                 SchedulerUtils.runForPlayer(plugin, player, () ->
                     player.sendMessage(PayBotPlugin.f("§c[PayBot] §fKhông tạo được mã QR! Vui lòng liên hệ Admin.")));
                 return;
             }
 
-            // [Rule 17] Render canvas AWT 128x128 hoàn toàn trên Async Thread qua QRCanvasRenderer
-            // triệt tiêu 100% lag/hang Watchdog server main thread do nạp AWT WToolkit/GDI
-            final BufferedImage renderedCanvas = QRCanvasRenderer.renderTo128Canvas(rawImage);
+            final BufferedImage finalCanvas = renderedCanvas;
             final String        finalSource = usedSource;
             SchedulerUtils.runForPlayer(plugin, player, () ->
-                deliverQRImage(player, renderedCanvas, invoiceId, finalSource,
+                deliverQRImage(player, finalCanvas, invoiceId, finalSource,
                         bName, bAcct, aName, amount));
         });
     }

@@ -68,42 +68,23 @@ public class QRMapManager {
             if (acctName.isEmpty()) acctName = mod.getConfig().getString("acct-name", "").trim();
             if (acctName.isEmpty()) acctName = mod.getConfig().getString("account-name", "").trim();
 
-            BufferedImage qrImg = null;
-
-            // ── LỚP 1: LOCAL VIETQR EMVCO ENGINE (0ms - Chuẩn VietQR + NAPAS 247) ──
+            String template = com.paybot.core.qr.QrTemplateNormalizer.normalizeVietQrTemplate(
+                    mod.getConfig().getString("sepay.qr-template",
+                    mod.getConfig().getString("vietqr-template", "qr_only")));
+            String bin = bankCode.isEmpty() ? "" : BankBinResolver.resolveBin(bankCode);
+            String emvco = "";
             if (!bankCode.isEmpty() && !bankAcct.isEmpty()) {
                 try {
-                    String emvco = VietQREMVCoGenerator.generate(bankCode, bankAcct, amount, invoiceId);
-                    if (emvco != null && !emvco.isEmpty()) {
-                        qrImg = QRImageEngine.renderQR(emvco);
-                    }
-                } catch (Throwable t) {
-                    PayBotMod.LOGGER.warn("[QRMap] Lớp 1 (Local EMVCo) thất bại, chuyển Lớp 2: " + t.getMessage());
-                }
+                    String gen = VietQREMVCoGenerator.generate(bankCode, bankAcct, amount, invoiceId);
+                    if (gen != null) emvco = gen;
+                } catch (Throwable ignored) {}
             }
+            final String finalEmvco = emvco;
 
-            // ── LỚP 2: SEPAY DIRECT PNG API (Fallback 1) ──
-            if (qrImg == null && !bankCode.isEmpty() && !bankAcct.isEmpty()) {
-                try {
-                    String sepayUrl = SePayQrUrlBuilder.buildUrl(bankCode, bankAcct, amount, invoiceId);
-                    qrImg = downloadImage(sepayUrl);
-                } catch (Throwable t) {
-                    PayBotMod.LOGGER.warn("[QRMap] Lớp 2 (SePay PNG) thất bại, chuyển Lớp 3: " + t.getMessage());
-                }
-            }
-
-            // ── LỚP 3: VIETQR OFFICIAL API V2 (Fallback 2) ──
-            if (qrImg == null && !bankCode.isEmpty() && !bankAcct.isEmpty()) {
-                try {
-                    String bin = BankBinResolver.resolveBin(bankCode);
-                    String emvcoApi = VietQrApiClient.fetchEmvcoString(bin, bankAcct, acctName, amount, invoiceId);
-                    if (emvcoApi != null && !emvcoApi.isEmpty()) {
-                        qrImg = QRImageEngine.renderQR(emvcoApi);
-                    }
-                } catch (Throwable t) {
-                    PayBotMod.LOGGER.warn("[QRMap] Lớp 3 (VietQR API v2) thất bại: " + t.getMessage());
-                }
-            }
+            BufferedImage qrImg = com.paybot.core.qr.VietQrMultiProviderClient.fetchQrCanvas(
+                    bin, bankCode, bankAcct, acctName, amount, invoiceId, template, finalEmvco,
+                    () -> finalEmvco.isEmpty() ? null : QRImageEngine.renderQR(finalEmvco)
+            );
 
             final String finalBankCode = bankCode;
             final String finalBankAcct = bankAcct;
@@ -143,6 +124,7 @@ public class QRMapManager {
         if (state != null && qrImg != null) {
             BufferedImage scaled = new BufferedImage(128, 128, BufferedImage.TYPE_INT_RGB);
             Graphics2D g = scaled.createGraphics();
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
             g.setColor(Color.WHITE);
             g.fillRect(0, 0, 128, 128);
 
@@ -278,10 +260,7 @@ public class QRMapManager {
     }
 
     private static byte findClosestMapColor(int rgb) {
-        int r = (rgb >> 16) & 0xFF;
-        int g = (rgb >> 8) & 0xFF;
-        int b = rgb & 0xFF;
-        return (byte) (r < 128 && g < 128 && b < 128 ? 119 : 34);
+        return com.paybot.core.qr.MinecraftMapColorPalette.findClosestMapColor(rgb);
     }
 
     public void shutdown() {

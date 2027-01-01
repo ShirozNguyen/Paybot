@@ -4,7 +4,7 @@
 Paybot Official Modrinth API v2 Uploader.
 Supports Paper/Purpur/Folia Plugin and Fabric/Quilt/Forge/NeoForge Mods with
 automatic Fabric API and Architectury API dependency resolution.
-Version: 8.0.1
+Version: 8.0.2
 """
 
 import json
@@ -54,7 +54,7 @@ class ModrinthDependencyVersionResolver:
     def __init__(self, session=None):
         self.cache = {}
         self.session = session or requests.Session()
-        self.session.headers.update({"User-Agent": "Paybot-Modrinth-Uploader/8.0.1"})
+        self.session.headers.update({"User-Agent": "Paybot-Modrinth-Uploader/8.0.2"})
 
     def get_exact_version_id(self, project_id: str, loader: str, mc_version: str):
         cache_key = (project_id, loader, mc_version)
@@ -71,7 +71,9 @@ class ModrinthDependencyVersionResolver:
             if resp.status_code == 200:
                 versions = resp.json()
                 if versions:
-                    v_id = versions[0]["id"]
+                    stable = [v for v in versions if v.get("version_type") == "release"]
+                    chosen = stable[0] if stable else versions[0]
+                    v_id = chosen["id"]
                     self.cache[cache_key] = v_id
                     return v_id
         except Exception as e:
@@ -146,7 +148,7 @@ class JarMetadataExtractor:
 
         if "Paper" in filename or "Plugin" in filename:
             ver_match = re.search(r"(\d+\.\d+\.\d+)", filename)
-            version = ver_match.group(1) if ver_match else "8.0.1"
+            version = ver_match.group(1) if ver_match else "8.0.2"
             return {
                 "loader": "paper",
                 "loaders": ["paper", "purpur", "folia"],
@@ -178,7 +180,7 @@ class PublicChangelogProvider:
     """Provides friendly, jargon-free public release notes formatted for players and server owners."""
 
     @staticmethod
-    def get_changelog(version="8.0.1"):
+    def get_changelog(version="8.0.2"):
         local_candidates = [
             Path(f"docs/logs/MODRINTH_CHANGELOG_{version}.md"),
             Path(f"MODRINTH_CHANGELOG_{version}.md"),
@@ -188,16 +190,15 @@ class PublicChangelogProvider:
                 return p.read_text(encoding="utf-8")
 
         return (
-            f"# ✨ Paybot {version} — Bản Cập Nhật Ổn Định & Hỗ Trợ Minecraft Mới ✨\n\n"
-            "Chào mừng bạn đến với **Paybot** phiên bản mới! "
-            "Bản cập nhật này giúp việc cài đặt nạp thẻ, chuyển khoản ngân hàng và quản lý phần thưởng mượt mà, ổn định và đáng tin cậy hơn.\n\n"
-            "### 🌟 Điểm Nổi Bật Trong Bản Này\n"
-            "- **🎮 Hỗ trợ chính thức các bản Minecraft mới nhất:** Bổ sung đầy đủ cho **Minecraft 26.3, 26.4 và 26.4.1** trên cả Paper/Purpur/Folia, Fabric/Quilt và NeoForge.\n"
-            "- **💾 Sửa triệt để lỗi tự mất cấu hình:** Khắc phục tình trạng nhập Partner ID rồi nhập Partner Key hoặc thoát ra vào lại máy chủ bị mất thông tin vừa lưu. Mọi thay đổi trong bảng cài đặt `/paybot` giờ được lưu chắc chắn và áp dụng ngay lập tức.\n"
-            "- **🎁 Phần thưởng & Hiệu ứng chuẩn xác hơn:** Sửa lỗi hệ số nhân thưởng nạp ngân hàng/thẻ cào, áp dụng đúng hiệu ứng pháo hoa, âm thanh và thông báo khi nạp thành công.\n"
-            "- **🛡️ An toàn dữ liệu người chơi hơn:** Bảo vệ tốt hơn cho lịch sử nạp tiền, quà khi người chơi đang ngoại tuyến và tiến trình mốc nạp khi máy chủ khởi động lại.\n"
-            "- **🧹 Gọn nhẹ và đồng nhất hơn:** Hợp nhất phần dùng chung giữa các bản để giảm lỗi vặt và cập nhật nhanh hơn về sau.\n\n"
-            "💬 Cần hỗ trợ cài đặt? Hãy ghé Discord chính thức của **Paybot** nhé!"
+            f"# ✨ Paybot {version} — Mã QR Đẹp Hơn, Rõ Nét Hơn & An Toàn Hơn ✨\n\n"
+            f"Chào mọi người! Bản cập nhật **Paybot {version}** mang đến hình ảnh mã QR chuyển khoản đẹp mắt như trên ứng dụng ngân hàng, luôn tải mượt mà và bảo vệ menu nạp tiền chắc chắn hơn.\n\n"
+            "### 🌟 Có Gì Mới Trong Bản Này?\n"
+            "- **🎨 Mã QR có màu sắc đẹp mắt như ảnh thật:** Đã hiển thị logo trái tim đỏ đặc trưng của **VietQR** cùng bố cục gọn gàng đúng theo kiểu mẫu bạn đang chọn trong phần cài đặt.\n"
+            "- **✂️ Cắt gọn viền trắng, nhìn cực rõ trên bản đồ:** Tự động bỏ hết phần viền trắng thừa xung quanh để mã QR phóng to vừa vặn khung bản đồ — đưa điện thoại lên quét ăn ngay trong 1 giây!\n"
+            "- **🌈 Lên màu rực rỡ trên cả bản Mod:** Hỗ trợ đầy đủ bảng màu bản đồ Minecraft trên Fabric/Quilt, Forge và NeoForge thay vì chỉ đen trắng như trước.\n"
+            "- **🔄 Luôn tạo được mã QR nhờ nhiều nguồn dự phòng:** Nếu một bên tạo ảnh bị chậm hoặc lỗi, hệ thống sẽ tự chuyển sang **5 nguồn tạo ảnh dự phòng** khác (và vẫn vẽ được ngay cả khi mất mạng) để người chơi không bao giờ bị chờ hay lỗi.\n"
+            "- **🛡️ Bảo vệ menu nạp tiền chặt hơn:** Chặn triệt để mọi thao tác kéo nhầm hoặc bấm nhanh làm rơi/lôi vật phẩm trang trí ra khỏi bảng menu.\n\n"
+            "💬 Gặp khó khăn khi cài đặt? Ghé Discord **Paybot** để được hỗ trợ ngay nhé!"
         )
 
 
@@ -210,7 +211,7 @@ class ModrinthApiClient:
         self.session = requests.Session()
         self.session.headers.update({
             "Authorization": self.token,
-            "User-Agent": "ShirozNguyen/Paybot/8.0.1 (https://github.com/ShirozNguyen/PayBot)",
+            "User-Agent": "ShirozNguyen/Paybot/8.0.2 (https://github.com/ShirozNguyen/PayBot)",
         })
 
     def get_project_files(self, project_id):
@@ -264,24 +265,31 @@ class ModrinthApiClient:
 
 
 class ModrinthDescriptionSyncer:
-    """Derives the Modrinth project description from README.md while keeping Modrinth's exact badge header."""
+    """Provides a clean, friendly, jargon-free Modrinth project description without modifying README.md."""
 
     @staticmethod
     def build_modrinth_body(readme_path="README.md"):
-        text = Path(readme_path).read_text(encoding="utf-8")
-        text = text.replace(
-            "## ⚠️ Lưu ý: Paybot đang ở Alpha, vui lòng cân nhắc trước khi sử dụng! ⚠️\n",
-            "### ⚠️ Lưu ý: Paybot đang ở giai đoạn thử nghiệm, vui lòng cân nhắc trước khi sử dụng! ⚠️\n\n---\n",
-            1,
+        return (
+            "# 💳 Paybot — Nạp Thẻ & Chuyển Khoản Tự Động Cho Máy Chủ Minecraft\n\n"
+            "> **Nhanh gọn • Tự động • Dễ cài đặt • Quét mã QR cực nhạy ngay trong game!**\n\n"
+            "---\n\n"
+            "### ✨ Paybot giúp máy chủ của bạn làm được gì?\n"
+            "- **📱 Quét mã QR ngân hàng ngay trong game:** Người chơi chỉ cần gõ lệnh, nhận ngay **bản đồ mã QR có màu sắc sắc nét** (logo VietQR đỏ nổi bật, cắt gọn viền trắng vừa khung bản đồ) để quét trực tiếp trên điện thoại.\n"
+            "- **⚡ Cộng quà tự động 24/7:** Hỗ trợ cả **chuyển khoản ngân hàng** lẫn **thẻ cào điện thoại** — giao dịch xong hệ thống tự động trao thưởng ngay lập tức, kể cả khi người chơi đang tạm thoát game.\n"
+            "- **🔄 Không bao giờ lo lỗi tạo mã:** Tự động kết nối nguồn ảnh **VietQR** đẹp nhất và sẵn sàng chuyển sang **5 nguồn dự phòng** nếu mạng chậm hoặc bảo trì.\n"
+            "- **🎁 Mốc nạp & Quà tặng hấp dẫn:** Dễ dàng cài đặt mốc thưởng cá nhân và mốc thưởng chung cho toàn máy chủ để giữ chân người chơi.\n"
+            "- **🛠️ Bảng điều khiển trực quan:** Chỉnh mọi cài đặt ngay trong game bằng bảng menu gọn gàng, bấm là lưu, không cần mở nhiều tệp rắc rối.\n"
+            "- **🛡️ Bảo vệ an toàn tuyệt đối:** Khóa chặt toàn bộ bảng menu không cho kéo rơi vật phẩm, bảo vệ lịch sử giao dịch và thông tin tài khoản của máy chủ.\n\n"
+            "### 🎮 Hỗ Trợ Đầy Đủ Phiên Bản & Nền Tảng\n"
+            "- **Plugin máy chủ:** Paper, Purpur, Folia (từ **1.13** đến **26.4.1**)\n"
+            "- **Mod máy chủ:** Fabric, Quilt, Forge, NeoForge (từ **1.16.5** đến **26.4.1**)\n\n"
+            "### 🚀 Bắt Đầu Siêu Đơn Giản\n"
+            "1. Tải đúng bản tương thích với phiên bản Minecraft và nền tảng máy chủ của bạn ở mục **Versions**.\n"
+            "2. Bỏ vào thư mục `plugins` (nếu dùng Plugin) hoặc `mods` (nếu dùng Mod) rồi khởi động lại máy chủ.\n"
+            "3. Dùng bảng cài đặt `/paybot` ngay trong game để điền thông tin nhận tiền và phần thưởng.\n\n"
+            "---\n\n"
+            "💬 **Cần hỗ trợ hoặc góp ý?** Tham gia cộng đồng **Paybot** trên Discord để được đội ngũ giải đáp nhanh nhất!\n"
         )
-        text = re.sub(
-            r"^\[!\[FastStats\].*\r?\n",
-            "",
-            text,
-            flags=re.MULTILINE,
-        )
-        text = text.replace(" · **[📊 FastStats](https://faststats.dev/project/paybot)**", "")
-        return text
 
     def run(self, dry_run=False):
         cfg = ModrinthConfigLoader().load_config()
@@ -311,7 +319,7 @@ class ModrinthUploadCoordinator:
 
     def run(self):
         print("=" * 65, flush=True)
-        print(" PAYBOT MODRINTH OFFICIAL API UPLOADER (v8.0.1)", flush=True)
+        print(" PAYBOT MODRINTH OFFICIAL API UPLOADER (v8.0.2)", flush=True)
         print("=" * 65, flush=True)
 
         if not self.config["token"] and not self.dry_run:
